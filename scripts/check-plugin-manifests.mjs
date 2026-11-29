@@ -199,6 +199,9 @@ function main() {
       continue;
     }
     validate(schema, data, file, errors, schema);
+    if (typeof data.id === 'string' && typeof data.publisher === 'string' && data.id.split('.')[0] !== data.publisher) {
+      errors.push('plugin.json.publisher: 必须与 id 的第一段完全一致');
+    }
     if (errors.length > 0) {
       console.error(`✗ ${file}`);
       for (const error of errors) console.error(`    ${error}`);

@@ -13,6 +13,9 @@ function validateManifest(manifest) {
   if (!validateSchema(manifest)) {
     errors.push(...validateSchema.errors.map((error) => `${error.instancePath}: ${error.message}`));
   }
+  if (typeof manifest.id === 'string' && typeof manifest.publisher === 'string' && manifest.id.split('.')[0] !== manifest.publisher) {
+    errors.push('publisher must match the first id segment');
+  }
   const range = manifest.engines?.pluginApi;
   if (typeof range === 'string' && !semver.satisfies(HOST_API_VERSION, range)) {
     errors.push(`engines.pluginApi: ${range} does not include ${HOST_API_VERSION}`);

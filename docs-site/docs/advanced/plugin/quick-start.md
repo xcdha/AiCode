@@ -21,7 +21,7 @@ npm install
 | `plugin.json` | `id`、`publisher`、`repository`、`name`、`description`、`version` |
 | `package.json` | `name`、`version` |
 
-`publisher` 要与 `id` 的第一段一致，`repository` 填写自己的 HTTPS 仓库地址。完整字段规则见 [清单参考](/advanced/plugin/manifest)。
+`publisher` 要与 `id` 的第一段逐字一致；两者可使用小写英文、数字、连字符和汉字，例如 `咲白.示例插件` / `咲白`。完整字段规则见 [清单参考](/advanced/plugin/manifest)。
 
 ## 2. 构建
 

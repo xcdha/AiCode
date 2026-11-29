@@ -3,6 +3,7 @@ package com.bysqh.guru.feature.plugin.data.index
 import android.content.Context
 import android.graphics.BitmapFactory
 import com.bysqh.guru.feature.plugin.data.PluginStoreSettingsRepository
+import com.bysqh.guru.feature.plugin.domain.PluginIdentity
 import com.bysqh.guru.feature.plugin.domain.SemVer
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -177,7 +178,7 @@ class PluginIndexClient @Inject constructor(
                 }
                 .maxByOrNull { SemVer.parse(it.second) ?: SemVer(0, 0, 0) }
                 ?.let { it.first }
-        } ?: throw NoMatchingReleaseException("未找到插件资产: ${expectedName ?: "${plugin.id}_*.zip"}")
+        } ?: throw NoMatchingReleaseException("未找到插件资产: ${expectedName ?: "${PluginIdentity.releaseAssetStem(plugin.id)}_*.zip"}")
         val asset = matched.second
         val version = expectedName?.let { plugin.version!! } ?: assetVersion(plugin.id, asset.name)!!
         PluginReleaseAsset(
@@ -217,14 +218,9 @@ class PluginIndexClient @Inject constructor(
         return mirror.trimEnd('/') + "/" + url
     }
 
-    private fun assetName(id: String, version: String): String = "${id}_$version.zip"
+    private fun assetName(id: String, version: String): String = PluginIdentity.releaseAssetName(id, version)
 
-    private fun assetVersion(id: String, name: String): String? {
-        val prefix = "${id}_"
-        if (!name.startsWith(prefix) || !name.endsWith(".zip")) return null
-        val version = name.removePrefix(prefix).removeSuffix(".zip")
-        return version.takeIf { !it.startsWith("v") && SemVer.parse(it) != null }
-    }
+    private fun assetVersion(id: String, name: String): String? = PluginIdentity.releaseAssetVersion(id, name)
 
     private fun parseGitHubRepo(repository: String): Pair<String, String>? {
         val uri = runCatching { URI(repository) }.getOrNull() ?: return null

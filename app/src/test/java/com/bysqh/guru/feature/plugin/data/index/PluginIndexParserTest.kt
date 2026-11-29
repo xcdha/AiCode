@@ -15,13 +15,15 @@ class PluginIndexParserTest {
         version: String? = null,
         tags: List<String>? = null,
         name: String = "\"Sample Plugin\"",
-        description: String = "\"Sample\""
+        description: String = "\"Sample\"",
+        id: String = "author-name.sample-plugin",
+        author: String = "author-name"
     ): String = buildString {
         append("{")
-        append("\"id\":\"author-name.sample-plugin\",")
+        append("\"id\":\"$id\",")
         append("\"name\":$name,")
         append("\"description\":$description,")
-        append("\"author\":\"author-name\",")
+        append("\"author\":\"$author\",")
         append("\"repository\":\"https://github.com/author-name/sample-plugin\"")
         version?.let { append(",\"version\":\"$it\"") }
         tags?.let { append(",\"tags\":[${it.joinToString(",") { tag -> "\"$tag\"" }}]") }
@@ -121,6 +123,25 @@ class PluginIndexParserTest {
             PluginIndexParser.parse(index(plugin(tags = listOf("unknown"))))
         }.exceptionOrNull()
         assertTrue(error is PluginIndexException)
+    }
+
+    @Test
+    fun parsesChineseIdentityAndRejectsMismatchedAuthor() {
+        val parsed = PluginIndexParser.parse(index(plugin(id = "中文.示例插件", author = "中文"))).plugins.single()
+        assertEquals("中文.示例插件", parsed.id)
+        assertEquals("中文", parsed.author)
+
+        val error = runCatching {
+            PluginIndexParser.parse(index(plugin(id = "中文.示例插件", author = "作者")))
+        }.exceptionOrNull()
+        assertTrue(error is PluginIndexException)
+    }
+
+    @Test
+    fun chineseIdentityGetsStableAsciiReleaseAssetName() {
+        assertEquals("author-name.sample-plugin_1.0.0.zip", com.bysqh.guru.feature.plugin.domain.PluginIdentity.releaseAssetName("author-name.sample-plugin", "1.0.0"))
+        assertEquals("cn-5d53b86adde587401f28cc5c58687d8d5f5a7a03d9835f49333dff9f3eadebc9_1.2.3.zip", com.bysqh.guru.feature.plugin.domain.PluginIdentity.releaseAssetName("中文.示例插件", "1.2.3"))
+        assertEquals("1.2.3", com.bysqh.guru.feature.plugin.domain.PluginIdentity.releaseAssetVersion("中文.示例插件", "cn-5d53b86adde587401f28cc5c58687d8d5f5a7a03d9835f49333dff9f3eadebc9_1.2.3.zip"))
     }
 
     @Test

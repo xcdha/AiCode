@@ -28,8 +28,8 @@
     },
     "id": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9-]{0,31}\\.[a-z][a-z0-9-]{0,31}$",
-      "description": "全局唯一标识，形如 publisher.name，两段都是小写字母开头、各最长 32 字符。"
+      "pattern": "^[a-z㐀-䶿一-鿿][a-z0-9-㐀-䶿一-鿿]{0,31}[.][a-z㐀-䶿一-鿿][a-z0-9-㐀-䶿一-鿿]{0,31}$",
+      "description": "全局唯一标识，形如 publisher.name；两段均以小写英文字母或汉字开头，后续允许小写英文字母、数字、连字符或汉字，每段最多 32 个字符。"
     },
     "name": { "$ref": "#/$defs/localizedText80" },
     "version": {
@@ -39,7 +39,8 @@
     },
     "publisher": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+      "pattern": "^[a-z㐀-䶿一-鿿][a-z0-9-㐀-䶿一-鿿]{0,31}$",
+      "description": "发布者标识，允许小写英文字母、数字、连字符和汉字；必须等于 id 的第一段。"
     },
     "repository": {
       "type": "string",

@@ -6,6 +6,7 @@ import com.bysqh.guru.feature.plugin.domain.InstalledPlugin
 import com.bysqh.guru.feature.plugin.domain.PluginHook
 import com.bysqh.guru.feature.plugin.domain.PluginHookEvents
 import com.bysqh.guru.feature.plugin.domain.PluginHookModes
+import com.bysqh.guru.feature.plugin.domain.PluginIdentity
 import com.bysqh.guru.feature.plugin.domain.PluginManager
 import com.bysqh.guru.feature.plugin.overlay.AppForegroundMonitor
 import javax.inject.Inject
@@ -636,7 +637,7 @@ class PluginHookDispatcher @Inject constructor(
                 break
             }
             if (!isActiveHook(hook, PluginHookModes.REVIEW)) continue
-            if (hook.pluginId == excludedPluginId || isOwnPluginTool(hook.pluginId, toolName)) {
+            if (hook.pluginId == excludedPluginId || PluginIdentity.isOwnAgentTool(hook.pluginId, toolName)) {
                 FileLogger.d(TAG, "跳过自身工具代审核: ${hook.pluginId}/$toolName")
                 continue
             }
@@ -657,13 +658,6 @@ class PluginHookDispatcher @Inject constructor(
             return review
         }
         return PermissionReviewHookResult(PermissionReviewDecision.PASS)
-    }
-
-    private fun isOwnPluginTool(pluginId: String, toolName: String): Boolean {
-        val sanitized = pluginId.map { c ->
-            if (c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_' || c == '-') c else '_'
-        }.joinToString("")
-        return toolName.startsWith("plugin__${sanitized}__")
     }
 
     private suspend fun hooksFor(event: String, mode: String): List<Pair<String, PluginHook>> =

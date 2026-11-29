@@ -1,6 +1,7 @@
 package com.bysqh.guru.feature.plugin.data.index
 
 import com.bysqh.guru.feature.plugin.domain.LocalizedText
+import com.bysqh.guru.feature.plugin.domain.PluginIdentity
 import com.bysqh.guru.feature.plugin.domain.PluginManifestParser
 import com.bysqh.guru.feature.plugin.domain.SemVer
 import kotlinx.serialization.decodeFromString
@@ -8,7 +9,6 @@ import kotlinx.serialization.decodeFromString
 /** 索引静态校验；不依赖 Android，便于单元测试。 */
 internal object PluginIndexParser {
 
-    private val AUTHOR = Regex("^[a-z][a-z0-9-]*$")
     private val LANGUAGE_TAG = Regex("^[a-z]{2,3}(-[a-z0-9]{2,8})*$")
 
     fun parse(bytes: ByteArray): PluginIndexDocument {
@@ -28,7 +28,9 @@ internal object PluginIndexParser {
             if (!ids.add(plugin.id)) throw PluginIndexException("插件 ID 重复: ${plugin.id}")
             validateLocalized(plugin.id, "name", plugin.name, MAX_NAME, allowNewlines = false)
             validateLocalized(plugin.id, "description", plugin.description, MAX_DESCRIPTION, allowNewlines = true)
-            if (!AUTHOR.matches(plugin.author)) throw PluginIndexException("${plugin.id} 的 author 非法")
+            if (!PluginIdentity.isPublisherForId(plugin.author, plugin.id)) {
+                throw PluginIndexException("${plugin.id} 的 author 必须与 id 第一段相同且符合字符规则")
+            }
             val repository = runCatching { java.net.URI(plugin.repository) }.getOrNull()
             if (repository?.scheme != "https" || repository.host != "github.com") {
                 throw PluginIndexException("${plugin.id} 的 repository 不是 GitHub 地址")

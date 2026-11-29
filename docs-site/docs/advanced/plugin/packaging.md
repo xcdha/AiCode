@@ -103,4 +103,4 @@ python3 scripts/package-plugins.py <目录名>
 - Markdown 正文、工具 schema、MCP 配置通过对应规则检查。
 - 包中包含页面 assets 与必要的依赖文件，排除了密钥和开发缓存。
 - 在真机验证安装、启用、工具调用、页面操作、停用与卸载。
-- 发布到 GitHub Release 时，资产名使用 `{id}_{version}.zip`；多个插件可以共用一个源码仓库，但每个插件必须有独立资产；在插件索引中更新 `repository` 和 `version`。
+- 发布到 GitHub Release 时，纯 ASCII `id` 的资产名使用 `{id}_{version}.zip`；含汉字的 `id` 使用 `cn-{sha256(id UTF-8)}_{version}.zip`，SHA-256 为 64 位小写十六进制。例：`中文.示例插件` 的 `1.0.0` 资产名为 `cn-5d53b86adde587401f28cc5c58687d8d5f5a7a03d9835f49333dff9f3eadebc9_1.0.0.zip`。索引、包内 `plugin.json` 与 `publisher` 仍使用完整中文 ID；多个插件可以共用一个源码仓库，但每个插件必须有独立资产。

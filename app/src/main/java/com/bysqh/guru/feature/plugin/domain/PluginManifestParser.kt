@@ -78,8 +78,6 @@ object PluginManifestParser {
     private val OVERLAY_KEYS = setOf("purpose", "surfaces")
     private val OVERLAY_SURFACE_KEYS = setOf("id", "page", "width", "height", "draggable", "snap")
 
-    private val PLUGIN_ID = Regex("^[a-z][a-z0-9-]{0,31}\\.[a-z][a-z0-9-]{0,31}$")
-    private val PUBLISHER = Regex("^[a-z][a-z0-9-]{0,31}$")
     private val LOCAL_ID = Regex("^[A-Za-z][A-Za-z0-9_-]{0,63}$")
     private val HANDLER_NAME = Regex("^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
     private val BUILTIN_ICON = Regex("^[a-z][a-z0-9-]{0,31}$")
@@ -111,7 +109,7 @@ object PluginManifestParser {
     const val MAX_PATH_DEPTH = 8
 
     /** 插件 ID 同时用作安装目录名，读取已保存记录时也要用它拦住被篡改的值。 */
-    fun isValidPluginId(id: String): Boolean = PLUGIN_ID.matches(id)
+    fun isValidPluginId(id: String): Boolean = PluginIdentity.isValidPluginId(id)
 
     /** 清单 `icon` 以 `.png` / `.webp` 结尾时按包内位图路径解析，其余值按内置图标名处理。 */
     fun isIconFilePath(value: String): Boolean {
@@ -218,16 +216,15 @@ object PluginManifestParser {
         private fun readPluginId(obj: JsonObject): String? {
             val raw = obj["id"] ?: return null.also { missing("id") }
             val id = raw.stringOrNull()
-            if (id == null || !PLUGIN_ID.matches(id)) return null.also { invalid("id") }
+            if (id == null || !PluginIdentity.isValidPluginId(id)) return null.also { invalid("id") }
             return id
         }
 
         private fun readPublisher(obj: JsonObject, id: String?): String? {
             val raw = obj["publisher"] ?: return null.also { missing("publisher") }
             val publisher = raw.stringOrNull()
-            if (publisher == null || !PUBLISHER.matches(publisher)) return null.also { invalid("publisher") }
-            // 发布者必须与插件 ID 的第一段一致，避免展示的发布者与 ID 命名空间不符
-            if (id != null && id.substringBefore('.') != publisher) return null.also { invalid("publisher") }
+            if (publisher == null || !PluginIdentity.isValidPublisher(publisher)) return null.also { invalid("publisher") }
+            if (id != null && !PluginIdentity.isPublisherForId(publisher, id)) return null.also { invalid("publisher") }
             return publisher
         }
 

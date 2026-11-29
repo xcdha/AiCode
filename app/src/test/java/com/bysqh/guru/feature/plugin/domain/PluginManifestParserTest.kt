@@ -212,6 +212,19 @@ class PluginManifestParserTest {
     }
 
     @Test
+    fun chinesePluginIdAndPublisher_areAcceptedAndMustMatchExactly() {
+        val chinese = base
+            .replace("community.demo-kit", "中文.示例插件")
+            .replace("\"publisher\": \"community\"", "\"publisher\": \"中文\"")
+        val manifest = success(chinese)
+        assertEquals("中文.示例插件", manifest.id)
+        assertEquals("中文", manifest.publisher)
+
+        val mismatch = chinese.replace("\"publisher\": \"中文\"", "\"publisher\": \"作者\"")
+        assertRejected(mismatch, PluginErrorCode.FIELD_INVALID, "publisher")
+    }
+
+    @Test
     fun repository_mustBePlainHttps() {
         listOf(
             "http://example.com/a/b",
