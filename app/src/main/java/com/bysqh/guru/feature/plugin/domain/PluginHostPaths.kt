@@ -252,11 +252,13 @@ class PluginHostPaths(
     private fun isProtectedRoot(path: String, followFinalLink: Boolean): Boolean {
         val target = identity(path, followFinalLink)
         val guru = homeResolver.guruRoot().trimEnd('/')
+        val projectGuru = workspaceRoot().trimEnd('/') + "/.guru"
         val protected = listOf(
             "/",
             homeResolver.home(),
             guru,
             workspaceRoot(),
+            projectGuru,
             dataRoot(),
             "$guru/plugins",
             "$guru/plugins/installed",

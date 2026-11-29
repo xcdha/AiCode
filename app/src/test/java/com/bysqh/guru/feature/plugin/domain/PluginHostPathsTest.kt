@@ -151,6 +151,11 @@ class PluginHostPathsTest {
             PluginWatchTarget.Remote("$WORKSPACE/.guru/mcp.json"),
             paths.watchTarget(".aicode/mcp.json", { null })
         )
+        assertCode("PATH_DENIED") { paths.write("$WORKSPACE/.aicode", "x") }
+        assertCode("PATH_DENIED") { paths.mkdir("$WORKSPACE/.aicode") }
+        assertCode("PATH_DENIED") { paths.delete("$WORKSPACE/.aicode") }
+        assertCode("PATH_DENIED") { paths.copy("$WORKSPACE/a", "$WORKSPACE/.aicode", true) }
+        assertCode("PATH_DENIED") { paths.rename("$WORKSPACE/a", "$WORKSPACE/.aicode") }
 
         val localPaths = realBackendPaths()
         val globalConfig = File(tmp.root, "guru/mcp.json").apply {
