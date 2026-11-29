@@ -121,7 +121,10 @@ class WorkspacePathMapper @Inject constructor(
     /** 容器 rootfs 在宿主上的根目录（容器内 `/` 即此目录，随当前 profile 变化）。 */
     private fun rootfsRoot(): File = containerInstaller.rootfsDirFor(currentProfile)
 
-    /** AI 配置目录在宿主上的根（容器内 `/root/.guru` 即此目录，独立于 rootfs）。 */
+    /** AI 配置目录在当前容器 HOME 下的路径（独立于 rootfs）。 */
+    private fun guruContainerRoot(): String = pathHomeResolver.home().trimEnd('/') + "/.guru"
+
+    /** AI 配置目录在宿主上的根（容器内当前 HOME/.guru 即此目录，独立于 rootfs）。 */
     private fun guruRoot(): File = containerInstaller.guruDir
 
     /**
@@ -141,7 +144,8 @@ class WorkspacePathMapper @Inject constructor(
         val file = when {
             p == wsRoot || p == "$wsRoot/" || p == CONTAINER_ROOT || p == "$CONTAINER_ROOT/" -> root
             p.startsWith("$wsRoot/") -> File(root, p.removePrefix("$wsRoot/"))
-            p == GURU_ROOT || p == "$GURU_ROOT/" -> guruRoot()
+            p == guruContainerRoot() || p == "${guruContainerRoot()}/" || p == GURU_ROOT || p == "$GURU_ROOT/" -> guruRoot()
+            p.startsWith("${guruContainerRoot()}/") -> File(guruRoot(), p.removePrefix("${guruContainerRoot()}/"))
             p.startsWith("$GURU_ROOT/") -> File(guruRoot(), p.removePrefix("$GURU_ROOT/"))
             else -> mountedHostFile(p)
                 ?: if (p.startsWith("/")) File(rootfsRoot(), p.removePrefix("/")) else File(root, p)
@@ -188,7 +192,7 @@ class WorkspacePathMapper @Inject constructor(
     /**
      * 把宿主路径还原为容器路径：
      * - 位于工作区内 → `~/workspace/…`；
-     * - 位于 AI 配置目录内 → `/root/.guru/…`；
+     * - 位于 AI 配置目录内 → 当前容器 `$HOME/.guru/…`；
      * - 位于 rootfs 内 → 去掉 rootfs 前缀的容器绝对路径（如 `/etc/apk/repositories`）；
      * - 其余原样返回（极少出现）。
      *
@@ -209,8 +213,8 @@ class WorkspacePathMapper @Inject constructor(
             raw == resolvedWs || abs == resolvedWs -> CONTAINER_ROOT
             raw.startsWith("$resolvedWs/") -> CONTAINER_ROOT + "/" + raw.removePrefix("$resolvedWs/")
             abs.startsWith("$resolvedWs/") -> CONTAINER_ROOT + "/" + abs.removePrefix("$resolvedWs/")
-            abs == guruPath -> GURU_ROOT
-            abs.startsWith("$guruPath/") -> GURU_ROOT + "/" + abs.removePrefix("$guruPath/")
+            abs == guruPath -> guruContainerRoot()
+            abs.startsWith("$guruPath/") -> guruContainerRoot() + "/" + abs.removePrefix("$guruPath/")
             abs == rootfsPath -> "/"
             abs.startsWith("$rootfsPath/") -> "/" + abs.removePrefix("$rootfsPath/")
             else -> WorkspacePathMapper.localFolderContainerPathFor(abs) ?: mountedContainerPath(abs) ?: hostPath

@@ -221,12 +221,17 @@ class PluginHostPaths(
     private fun mapLegacyAicodePath(path: String): String {
         val home = homeResolver.home().trimEnd('/').ifEmpty { "/" }
         val workspace = homeResolver.expandHome(workspaceRoot()).trimEnd('/').ifEmpty { "/" }
-        val legacyHome = home.trimEnd('/') + "/.aicode"
+        val legacyHomes = listOf(home.trimEnd('/') + "/.aicode").distinct()
         val legacyWorkspace = workspace.trimEnd('/') + "/.aicode"
         val guruHome = homeResolver.guruRoot().trimEnd('/')
+        val legacyHome = legacyHomes.firstOrNull { path == it || path.startsWith("$it/") }
+        val legacySuffix = legacyHome?.let(path::removePrefix).orEmpty()
+        if (legacyHome != null && legacySuffix.split('/').any { it == "." || it == ".." }) {
+            throw PluginHostException("PATH_INVALID", "legacy config path traversal")
+        }
         return when {
-            path == legacyHome -> guruHome
-            path.startsWith("$legacyHome/") -> guruHome + path.removePrefix(legacyHome)
+            legacyHome != null && path == legacyHome -> guruHome
+            legacyHome != null -> guruHome + path.removePrefix(legacyHome)
             path == legacyWorkspace -> workspace.trimEnd('/') + "/.guru"
             path.startsWith("$legacyWorkspace/") ->
                 workspace.trimEnd('/') + "/.guru" + path.removePrefix(legacyWorkspace)

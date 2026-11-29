@@ -79,18 +79,18 @@ object PluginThemeTokens {
         "--guru-text-field-disabled-text" to scheme.onSurface.copy(alpha = 0.38f).toCss(),
         "--guru-dialog-surface" to scheme.surfaceContainerHigh.toCss()
     ).apply {
-            putAll(entries.associate { (name, value) ->
-                name.replaceFirst("--guru-", "--aicode-") to value
-            })
-            put("--aicode-background", getValue("--guru-bg"))
-            put("--aicode-fg", getValue("--guru-on-surface"))
-            put("--aicode-text", getValue("--guru-on-surface"))
-            put("--aicode-text-secondary", getValue("--guru-on-surface-variant"))
-            put("--aicode-border", getValue("--guru-outline"))
-            put("--aicode-accent", getValue("--guru-primary"))
-            put("--aicode-danger", getValue("--guru-error"))
-            put("--aicode-input-bg", getValue("--guru-surface"))
-        }
+        putAll(entries.associate { (name, value) ->
+            name.replaceFirst("--guru-", "--aicode-") to value
+        })
+        put("--aicode-background", getValue("--guru-bg"))
+        put("--aicode-fg", getValue("--guru-on-surface"))
+        put("--aicode-text", getValue("--guru-on-surface"))
+        put("--aicode-text-secondary", getValue("--guru-on-surface-variant"))
+        put("--aicode-border", getValue("--guru-outline"))
+        put("--aicode-accent", getValue("--guru-primary"))
+        put("--aicode-danger", getValue("--guru-error"))
+        put("--aicode-input-bg", getValue("--guru-surface"))
+    }
 
     fun css(variables: Map<String, String>): String =
         ":root{" + variables.entries.joinToString("") { (key, value) -> "$key:$value;" } + "}"

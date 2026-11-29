@@ -42,6 +42,7 @@ class WorkspacePathMapperTest {
     private val wsRoot = "/data/ws"
     private val guruDir = "/data/guru"
     private val rootfsDir = "/data/rootfs"
+    private val customGuruDir = "/data/custom-guru"
     private val home = "/root"
 
     private fun newMapper(): WorkspacePathMapper {
@@ -50,6 +51,7 @@ class WorkspacePathMapperTest {
         every { containerInstaller.rootfsDirFor(any()) } returns File(rootfsDir)
         every { containerSettingsRepository.activeProfileFlow } returns emptyFlow()
         every { pathHomeResolver.home() } returns home
+        every { pathHomeResolver.guruRoot() } answers { pathHomeResolver.home().trimEnd('/') + "/.guru" }
         // expandHome 保持真实展开语义，让 toHostFile 里的 ~ 前缀与生产行为一致
         every { pathHomeResolver.expandHome(any()) } answers {
             val p = firstArg<String>()
@@ -90,6 +92,28 @@ class WorkspacePathMapperTest {
     @Test
     fun toHostFile_guruChild_mapsUnderGuruDir() {
         assertEquals(File(guruDir, "skills/x/SKILL.md"), newMapper().toHostFile("/root/.guru/skills/x/SKILL.md"))
+    }
+
+    @Test
+    fun toHostFile_configRoot_tracksCustomContainerHome() {
+        val mapper = newMapper()
+        val customHome = "/home/operator"
+        val customGuru = customGuruDir
+        every { containerInstaller.guruDir } returns File(customGuru)
+        every { pathHomeResolver.home() } returns customHome
+        every { pathHomeResolver.guruRoot() } returns "$customHome/.guru"
+        every { pathHomeResolver.expandHome(any()) } answers {
+            val p = firstArg<String>()
+            when {
+                p == "~" -> customHome
+                p.startsWith("~/") -> customHome + p.removePrefix("~")
+                else -> p
+            }
+        }
+        every { pathHomeResolver.guruRoot() } returns "$customHome/.guru"
+
+        assertEquals(File(customGuru, "mcp.json"), mapper.toHostFile("$customHome/.guru/mcp.json"))
+        assertEquals("$customHome/.guru/mcp.json", mapper.toContainerPath(File(customGuru, "mcp.json").path))
     }
 
     @Test

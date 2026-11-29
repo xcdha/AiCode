@@ -92,6 +92,49 @@ class ContainerRuntimeTest {
     }
 
     @Test
+    fun legacyConfigBindings_followCustomContainerHome() {
+        val rootfs = tempFolder.newFolder("rootfs")
+        val guruDir = tempFolder.newFolder("guru")
+        val nativeDir = tempFolder.newFolder("native")
+        File(nativeDir, "libtawcroot.so").writeText("test-binary-present")
+        val installer = mockk<ContainerInstaller>(relaxed = true)
+        val settingsRepo = mockk<ContainerSettingsRepository>(relaxed = true)
+        every { settingsRepo.activeProfileFlow } returns flowOf(ContainerProfile.BUILTIN_ALPINE)
+        every { settingsRepo.customProfilesFlow } returns flowOf(emptyList())
+        every { installer.rootfsDirFor(any()) } returns rootfs
+        every { installer.guruDir } returns guruDir
+        every { installer.tawcrootBin } returns File(nativeDir, "libtawcroot.so")
+        val engine = LinuxContainerEngine(
+            mockk<Context>(relaxed = true),
+            installer,
+            mockk<ContainerOsDetector>(relaxed = true),
+            settingsRepo,
+            mockk<PathHomeResolver>(relaxed = true)
+        )
+        val profile = ContainerProfile.BUILTIN_ALPINE.copy(
+            runtime = ContainerRuntime.TAWCROOT,
+            env = mapOf("HOME" to "/home/operator")
+        )
+
+        val bindings = engine.buildBaseTawcrootArgv(projectPath = null, profile = profile)
+            .windowed(2)
+            .filter { it.first() == "-b" }
+            .map { it[1] }
+        assertTrue(bindings.contains("${guruDir.absolutePath}:/root/.guru"))
+        assertTrue(bindings.contains("${guruDir.absolutePath}:/root/.aicode"))
+        assertTrue(bindings.contains("${guruDir.absolutePath}:/home/operator/.guru"))
+        assertTrue(bindings.contains("${guruDir.absolutePath}:/home/operator/.aicode"))
+
+        val prootBindings = engine.buildBaseProotArgv(null, profile)
+            .windowed(2)
+            .filter { it.first() == "-b" }
+            .map { it[1] }
+        assertTrue(prootBindings.contains("${guruDir.absolutePath}:/root/.aicode"))
+        assertTrue(prootBindings.contains("${guruDir.absolutePath}:/home/operator/.guru"))
+        assertTrue(prootBindings.contains("${guruDir.absolutePath}:/home/operator/.aicode"))
+    }
+
+    @Test
     fun resolveEffectiveRuntime_withoutTawcrootBinary_fallsBackToProot() {
         val rootfs = tempFolder.newFolder("rootfs")
         val guruDir = tempFolder.newFolder("guru")
