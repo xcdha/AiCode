@@ -165,6 +165,8 @@ class PluginHostApiDispatcher @Inject constructor(
             "chat.pinSession" -> chatService.pinSession(pluginId, params)
             "chat.deleteSession" -> chatService.deleteSession(pluginId, params)
             "chat.getRunState" -> chatService.getRunState(pluginId, params)
+            "chat.resetSessionContext" -> chatService.resetSessionContext(pluginId, params)
+            "chat.compactSessionContext" -> chatService.compactSessionContext(pluginId, params)
             "chat.waitForRun" -> chatService.waitForRun(pluginId, params)
             "chat.listApprovals" -> chatService.listApprovals(pluginId, params)
             "chat.resolveToolApproval" -> chatService.resolveToolApproval(pluginId, params)

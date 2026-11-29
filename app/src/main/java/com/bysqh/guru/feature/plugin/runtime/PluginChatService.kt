@@ -24,6 +24,7 @@ import com.bysqh.guru.feature.agent.domain.tool.question.AskUserQuestionManager
 import com.bysqh.guru.feature.agent.domain.tool.question.PendingUserQuestion
 import com.bysqh.guru.feature.agent.domain.tool.question.SingleAnswer
 import com.bysqh.guru.feature.agent.domain.tool.question.UserQuestionAnswer
+import com.bysqh.guru.feature.agent.domain.workflow.AgentWorkflow
 import com.bysqh.guru.feature.agent.presentation.AgentAttachment
 import com.bysqh.guru.feature.plugin.domain.PluginHostException
 import com.bysqh.guru.feature.plugin.domain.PluginHostPaths
@@ -68,7 +69,8 @@ class PluginChatService @Inject constructor(
     private val runStateStore: AgentRunStateStore,
     private val toolPermissionManager: ToolPermissionManager,
     private val askUserQuestionManager: AskUserQuestionManager,
-    private val planApprovalManager: PlanApprovalManager
+    private val planApprovalManager: PlanApprovalManager,
+    private val agentWorkflow: AgentWorkflow
 ) {
 
     suspend fun listSessions(pluginId: String, params: JsonObject): JsonElement {
@@ -263,6 +265,46 @@ class PluginChatService @Inject constructor(
         return buildJsonObject {
             put("sessionId", session.id)
             put("run", runJson(runStateStore.snapshot(session.id)))
+        }
+    }
+
+    /**
+     * 把会话的上下文起点设为当前时间，旧消息仍留在数据库与界面上，但之后的请求
+     * 不再把它们发给模型。纯截断，不做摘要。
+     */
+    suspend fun resetSessionContext(pluginId: String, params: JsonObject): JsonElement {
+        ensureActive(pluginId)
+        val workspace = requireWorkspace()
+        val sessionId = PluginHostPaths.requireString(params, "sessionId").trim()
+        val session = requireSession(sessionId, workspace)
+        // 起点取当前时间 + 1：同毫秒内刚发出的消息不会被起点过滤遗漏
+        val startAt = System.currentTimeMillis() + 1
+        sessionUseCase.updateContextStartAt(session.id, startAt)
+        return buildJsonObject {
+            put("ok", true)
+            put("sessionId", session.id)
+            put("contextStartAt", startAt)
+        }
+    }
+
+    /**
+     * 让模型把旧消息总结成摘要并标记为已压缩，摘要作为新上下文的开头。
+     * 会消耗一次模型调用；会话运行中调用会失败，交由调用方稍后重试。
+     */
+    suspend fun compactSessionContext(pluginId: String, params: JsonObject): JsonElement {
+        ensureActive(pluginId)
+        val workspace = requireWorkspace()
+        val sessionId = PluginHostPaths.requireString(params, "sessionId").trim()
+        val session = requireSession(sessionId, workspace)
+        // 运行中压缩会与正在进行的请求抢状态，直接拒绝并让调用方稍后重试
+        if (runStateStore.snapshot(session.id)?.running == true) {
+            throw PluginHostException("SESSION_BUSY", "session is running; retry after it finishes")
+        }
+        val compacted = agentWorkflow.compactSession(session.id)
+        return buildJsonObject {
+            put("ok", compacted)
+            put("sessionId", session.id)
+            put("compacted", compacted)
         }
     }
 
@@ -500,6 +542,7 @@ class PluginChatService @Inject constructor(
         session.model?.let { put("model", it) }
         session.goal?.let { put("goal", it) }
         session.goalStatus?.let { put("goalStatus", it.lowercase()) }
+        put("contextStartAt", session.contextStartAt)
         put("reasoningEffort", session.reasoningEffort.lowercase())
         put("totalInputTokens", session.totalInputTokens)
         put("totalOutputTokens", session.totalOutputTokens)
@@ -516,6 +559,7 @@ class PluginChatService @Inject constructor(
         put("isCompacted", message.isCompacted)
         put("isContextSummary", message.isContextSummary)
         put("isCompactionMarker", message.isCompactionMarker)
+        put("isContextExcluded", message.isContextExcluded)
         put("inputTokens", message.inputTokens)
         put("outputTokens", message.outputTokens)
         put("cachedInputTokens", message.cachedInputTokens)

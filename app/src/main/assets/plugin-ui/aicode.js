@@ -405,6 +405,12 @@
       getRunState: function (sessionId) {
         return call('chat.getRunState', { sessionId: String(sessionId) });
       },
+      resetSessionContext: function (sessionId) {
+        return call('chat.resetSessionContext', { sessionId: String(sessionId) });
+      },
+      compactSessionContext: function (sessionId) {
+        return call('chat.compactSessionContext', { sessionId: String(sessionId) });
+      },
       waitForRun: function (sessionId, options) {
         var params = { sessionId: String(sessionId) };
         if (options && options.timeoutMs != null) params.timeoutMs = Number(options.timeoutMs);

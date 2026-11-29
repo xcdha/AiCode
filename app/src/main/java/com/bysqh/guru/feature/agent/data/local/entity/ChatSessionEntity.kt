@@ -110,7 +110,8 @@ data class ChatSessionEntity(
             parentId = session.parentId,
             subagentType = session.subagentType,
             workflowId = session.workflowId,
-            workflowState = session.workflowState
+            workflowState = session.workflowState,
+            contextStartAt = session.contextStartAt
         )
     }
 }

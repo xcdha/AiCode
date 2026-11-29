@@ -1,6 +1,7 @@
 package com.bysqh.guru.feature.agent.domain.session
 
 import com.bysqh.guru.feature.agent.data.local.dao.AgentMessageDao
+import com.bysqh.guru.feature.agent.data.local.dao.ChatSessionDao
 import com.bysqh.guru.feature.agent.data.local.database.AgentDatabase
 import com.bysqh.guru.feature.agent.data.local.entity.AgentMessageEntity
 import com.bysqh.guru.feature.agent.domain.model.AgentMessage
@@ -21,6 +22,7 @@ import javax.inject.Singleton
 @Singleton
 class MessagePersistenceUseCase @Inject constructor(
     private val agentMessageDao: AgentMessageDao,
+    private val chatSessionDao: ChatSessionDao,
     private val agentDatabase: AgentDatabase
 ) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -268,8 +270,14 @@ class MessagePersistenceUseCase @Inject constructor(
     }
 
     private suspend fun buildHistoryUncached(sessionId: String, pendingToolMarker: String): List<AgentMessage> {
+        // 上下文起点：会话被重置过（contextStartAt > 0）时，之前的历史仍留在库里与界面上，
+        // 但不再发给模型。与压缩标记一样在回放的最前一道过滤里剔除。
+        val contextStartAt = chatSessionDao.getById(sessionId)?.contextStartAt ?: 0L
         val entities = agentMessageDao.getMessagesBySessionOnce(sessionId)
-            .filter { !it.isCompacted && !it.isContextExcluded }
+            .filter {
+                !it.isCompacted && !it.isContextExcluded &&
+                    (contextStartAt <= 0L || it.timestamp >= contextStartAt)
+            }
             .let { orderHistoryEntities(it) }
 
         // 第一遍：求 assistant 声明的 toolCallId 与 tool 结果 toolCallId 的交集。

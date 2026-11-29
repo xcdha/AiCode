@@ -78,7 +78,7 @@ class AgentMessageDaoRewindTest {
                 )
             )
         )
-        val persistence = MessagePersistenceUseCase(dao, db)
+        val persistence = MessagePersistenceUseCase(dao, db.chatSessionDao(), db)
 
         val cached = persistence.buildHistory(SESSION, "pending")
         assertEquals("sig-1", (cached.single() as AgentMessage.AssistantMessage).signature)
@@ -101,7 +101,7 @@ class AgentMessageDaoRewindTest {
                 thinkingBlocksJson = "snapshot-$index"
             )
         })
-        val persistence = MessagePersistenceUseCase(dao, db)
+        val persistence = MessagePersistenceUseCase(dao, db.chatSessionDao(), db)
 
         assertEquals(ids.size, persistence.clearThinkingSnapshots(SESSION, ids))
         assertTrue(dao.getMessagesBySessionOnce(SESSION).all {
@@ -131,7 +131,7 @@ class AgentMessageDaoRewindTest {
         assertFalse(byId.getValue("marker").isCompacted)
 
         // 回放上下文仍是「摘要 + 保留的压缩后历史」，没有退回压缩前的全量历史。
-        val history = MessagePersistenceUseCase(dao, db).buildHistory(SESSION, "pending")
+        val history = MessagePersistenceUseCase(dao, db.chatSessionDao(), db).buildHistory(SESSION, "pending")
         assertEquals(listOf("marker", "summary", "kept"), history.map { it.id })
     }
 

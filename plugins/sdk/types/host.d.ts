@@ -248,6 +248,8 @@ export interface ChatSession {
   totalInputTokens: number;
   totalOutputTokens: number;
   lastInputTokens: number;
+  /** 上下文起点（毫秒）；0 表示从未重置过。统计轮数时只算该时间之后的消息。 */
+  contextStartAt: number;
 }
 
 export interface ChatToolCall {
@@ -276,6 +278,7 @@ export interface ChatMessage {
   isCompacted: boolean;
   isContextSummary: boolean;
   isCompactionMarker: boolean;
+  isContextExcluded: boolean;
   inputTokens: number;
   outputTokens: number;
   cachedInputTokens: number;
@@ -320,6 +323,20 @@ export interface ChatWaitForRunResult {
   sessionId: string;
   timedOut: boolean;
   run: ChatRun;
+}
+
+export interface ChatContextResetResult {
+  ok: boolean;
+  sessionId: string;
+  /** 新的上下文起点（毫秒时间戳）；之后的请求不再把该时间之前的消息发给模型。 */
+  contextStartAt: number;
+}
+
+export interface ChatContextCompactResult {
+  ok: boolean;
+  sessionId: string;
+  /** 是否实际压缩了；历史未达阀值时返回 false。 */
+  compacted: boolean;
 }
 
 /** 待确认的工具调用。 */
@@ -1111,6 +1128,16 @@ export interface HostMethodMap {
     result: ChatAcceptedResult;
   };
   'host.chat.getRunState': { params: { sessionId: string }; result: ChatRunStateResult };
+  /** 把上下文起点设为当前时间：旧消息仍在库里与界面上，但之后的请求不再发给模型。 */
+  'host.chat.resetSessionContext': {
+    params: { sessionId: string };
+    result: ChatContextResetResult;
+  };
+  /** 把旧消息压缩成摘要；会消耗一次模型调用，会话运行中调用会报 SESSION_BUSY。 */
+  'host.chat.compactSessionContext': {
+    params: { sessionId: string };
+    result: ChatContextCompactResult;
+  };
   'host.chat.waitForRun': {
     params: { sessionId: string; timeoutMs?: number };
     result: ChatWaitForRunResult;

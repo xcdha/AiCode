@@ -15,6 +15,7 @@ import com.bysqh.guru.feature.agent.domain.tool.PendingToolPermission
 import com.bysqh.guru.feature.agent.domain.tool.ToolPermissionManager
 import com.bysqh.guru.feature.agent.domain.tool.mode.PlanApprovalManager
 import com.bysqh.guru.feature.agent.domain.tool.question.AskUserQuestionManager
+import com.bysqh.guru.feature.agent.domain.workflow.AgentWorkflow
 import com.bysqh.guru.feature.plugin.domain.InstalledPlugin
 import com.bysqh.guru.feature.plugin.domain.PluginHostException
 import com.bysqh.guru.feature.plugin.domain.PluginManager
@@ -82,6 +83,7 @@ class PluginChatServiceTest {
         toolPermissionManager: ToolPermissionManager = mockk(relaxed = true),
         askUserQuestionManager: AskUserQuestionManager = mockk(relaxed = true),
         planApprovalManager: PlanApprovalManager = mockk(relaxed = true),
+        workflow: AgentWorkflow = mockk(relaxed = true),
         workspace: String? = workspacePath
     ): PluginChatService {
         val pluginManager = mockk<PluginManager>(relaxed = true)
@@ -116,7 +118,8 @@ class PluginChatServiceTest {
             runStateStore = runStateStore,
             toolPermissionManager = toolPermissionManager,
             askUserQuestionManager = askUserQuestionManager,
-            planApprovalManager = planApprovalManager
+            planApprovalManager = planApprovalManager,
+            agentWorkflow = workflow
         )
     }
 
@@ -332,6 +335,59 @@ class PluginChatServiceTest {
         }) as JsonObject
         assertEquals(false, waited["timedOut"]!!.jsonPrimitive.boolean)
         assertEquals("success", waited["run"]!!.jsonObject["status"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun resetSessionContext_setsStartAtAndIsExposedOnSession() = runTest {
+        val sessionUseCase = mockk<SessionUseCase>(relaxed = true)
+        coEvery { sessionUseCase.getSessionById("session-1") } returns session()
+        coEvery { sessionUseCase.updateContextStartAt(any(), any()) } just Runs
+        val service = service(sessionUseCase = sessionUseCase)
+
+        val before = System.currentTimeMillis()
+        val result = service.resetSessionContext(pluginId, buildJsonObject {
+            put("sessionId", "session-1")
+        }) as JsonObject
+
+        assertEquals(true, result["ok"]!!.jsonPrimitive.boolean)
+        assertEquals("session-1", result["sessionId"]!!.jsonPrimitive.content)
+        val startAt = result["contextStartAt"]!!.jsonPrimitive.content.toLong()
+        assertTrue(startAt > before)
+        coVerify { sessionUseCase.updateContextStartAt("session-1", startAt) }
+    }
+
+    @Test
+    fun compactSessionContext_rejectsWhileSessionIsRunning() = runTest {
+        val runStore = AgentRunStateStore()
+        runStore.started("session-1")
+        val sessionUseCase = mockk<SessionUseCase>(relaxed = true)
+        coEvery { sessionUseCase.getSessionById("session-1") } returns session()
+        val workflow = mockk<AgentWorkflow>(relaxed = true)
+        val service = service(sessionUseCase = sessionUseCase, runStateStore = runStore, workflow = workflow)
+
+        val error = runCatching {
+            service.compactSessionContext(pluginId, buildJsonObject { put("sessionId", "session-1") })
+        }.exceptionOrNull()
+
+        assertTrue(error is PluginHostException)
+        assertEquals("SESSION_BUSY", (error as PluginHostException).code)
+        coVerify(exactly = 0) { workflow.compactSession(any<String>(), any()) }
+    }
+
+    @Test
+    fun compactSessionContext_returnsCompactedFlagFromWorkflow() = runTest {
+        val sessionUseCase = mockk<SessionUseCase>(relaxed = true)
+        coEvery { sessionUseCase.getSessionById("session-1") } returns session()
+        val workflow = mockk<AgentWorkflow>(relaxed = true)
+        coEvery { workflow.compactSession("session-1", any()) } returns true
+        val service = service(sessionUseCase = sessionUseCase, workflow = workflow)
+
+        val result = service.compactSessionContext(pluginId, buildJsonObject {
+            put("sessionId", "session-1")
+        }) as JsonObject
+
+        assertEquals(true, result["compacted"]!!.jsonPrimitive.boolean)
+        assertEquals("session-1", result["sessionId"]!!.jsonPrimitive.content)
     }
 
     @Test

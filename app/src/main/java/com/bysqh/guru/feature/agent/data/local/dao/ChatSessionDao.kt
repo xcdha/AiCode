@@ -120,6 +120,9 @@ interface ChatSessionDao {
     @Query("UPDATE chat_sessions SET isPinned = :pinned WHERE id = :id")
     suspend fun updatePinned(id: String, pinned: Boolean)
 
+    @Query("UPDATE chat_sessions SET contextStartAt = :startAt WHERE id = :id")
+    suspend fun updateContextStartAt(id: String, startAt: Long)
+
     @Query("DELETE FROM chat_sessions WHERE id = :id")
     suspend fun delete(id: String)
 

@@ -79,5 +79,7 @@ data class ChatSession(
     val workflowId: String? = null,
     /** 会话绑定的工作流持久化状态；null 表示无状态。 */
     val workflowState: String? = null,
+    /** 上下文起点（毫秒）；之后发给模型的历史只取该时间之后的消息，0 表示从未重置过。 */
+    val contextStartAt: Long = 0L,
     val workspaceRef: WorkspaceRef? = null
 )
