@@ -68,6 +68,28 @@ class PluginIconContentTest {
     }
 
     @Test
+    fun pngOf263198Bytes_isAccepted() {
+        val (dir, result) = preparePackage(
+            icon = "icons/logo.png",
+            bytes = PNG_BYTES.copyOf(263_198)
+        )
+        val content = (result as ContentLoadResult.Ok).content
+        assertEquals(263_198L, content.icon?.file?.length())
+        assertEquals(File(dir, "icons/logo.png").absolutePath, content.icon?.file?.absolutePath)
+    }
+
+    @Test
+    fun maximumSizedImage_isAccepted() {
+        val (dir, result) = preparePackage(
+            icon = "icons/logo.png",
+            bytes = PNG_BYTES.copyOf(PluginContentLoader.MAX_ICON_BYTES)
+        )
+        val content = (result as ContentLoadResult.Ok).content
+        assertEquals(PluginContentLoader.MAX_ICON_BYTES.toLong(), content.icon?.file?.length())
+        assertEquals(File(dir, "icons/logo.png").absolutePath, content.icon?.file?.absolutePath)
+    }
+
+    @Test
     fun oversizedImage_isRejected() {
         val bytes = ByteArray(PluginContentLoader.MAX_ICON_BYTES + 1)
         val (_, result) = preparePackage(icon = "icons/logo.png", bytes = bytes)

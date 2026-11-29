@@ -267,7 +267,7 @@ object PluginContentLoader {
     const val MAX_SCHEMA_BYTES = 256 * 1024
     const val MAX_RUNTIME_BYTES = 512 * 1024
     const val MAX_MCP_BYTES = 256 * 1024
-    const val MAX_ICON_BYTES = 256 * 1024
+    const val MAX_ICON_BYTES = 4 * 1024 * 1024
 
     private val WHITESPACE = Regex("\\s+")
 
