@@ -8,6 +8,7 @@ import com.bysqh.guru.feature.agent.data.local.entity.AgentMessageEntity
 import com.bysqh.guru.feature.agent.data.local.entity.ChatSessionEntity
 import com.bysqh.guru.feature.agent.domain.model.id
 import com.bysqh.guru.feature.agent.domain.session.MessagePersistenceUseCase
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -33,9 +34,11 @@ class ContextStartAtHistoryTest {
             AgentDatabase::class.java
         ).allowMainThreadQueries().build()
         dao = db.agentMessageDao()
-        db.chatSessionDao().upsert(
-            ChatSessionEntity(id = SESSION, title = "t", createdAt = 0L, updatedAt = 0L)
-        )
+        runBlocking {
+            db.chatSessionDao().upsert(
+                ChatSessionEntity(id = SESSION, title = "t", createdAt = 0L, updatedAt = 0L)
+            )
+        }
     }
 
     @After
