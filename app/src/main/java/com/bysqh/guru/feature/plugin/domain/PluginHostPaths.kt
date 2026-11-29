@@ -221,7 +221,7 @@ class PluginHostPaths(
     private fun mapLegacyAicodePath(path: String): String {
         val home = homeResolver.home().trimEnd('/').ifEmpty { "/" }
         val workspace = homeResolver.expandHome(workspaceRoot()).trimEnd('/').ifEmpty { "/" }
-        val legacyHomes = listOf(home.trimEnd('/') + "/.aicode", "/root/.aicode").distinct()
+        val legacyHomes = listOf(home.trimEnd('/') + "/.aicode").distinct()
         val legacyWorkspace = workspace.trimEnd('/') + "/.aicode"
         val guruHome = homeResolver.guruRoot().trimEnd('/')
         val legacyHome = legacyHomes.firstOrNull { path == it || path.startsWith("$it/") }

@@ -162,8 +162,10 @@ class PluginHostPathsTest {
             """{"content":"{}","size":2}""",
             customPaths.read("$customHome/.aicode/mcp.json").toString()
         )
+        stubFile("/root/.aicode/mcp.json", size = 4)
+        every { fileAccess.readFile("/root/.aicode/mcp.json") } returns "root"
         assertEquals(
-            """{"content":"{}","size":2}""",
+            """{"content":"root","size":4}""",
             customPaths.read("/root/.aicode/mcp.json").toString()
         )
     }
