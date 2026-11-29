@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 70,
-    "identityHash": "f26008e87d651942e601b302a17a5981",
+    "identityHash": "37e3401c363ce2d84009ca288052a6c1",
     "entities": [
       {
         "tableName": "agent_messages",
@@ -163,7 +163,7 @@
       },
       {
         "tableName": "chat_sessions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `workspacePath` TEXT NOT NULL, `mode` TEXT NOT NULL, `modeBeforePlan` TEXT, `goal` TEXT, `goalStatus` TEXT, `goalTurnCount` INTEGER NOT NULL, `goalStartInputTokens` INTEGER NOT NULL, `goalStartOutputTokens` INTEGER NOT NULL, `reasoningEffort` TEXT NOT NULL, `fastMode` INTEGER NOT NULL DEFAULT 0, `providerId` TEXT, `model` TEXT, `totalInputTokens` INTEGER NOT NULL, `totalOutputTokens` INTEGER NOT NULL, `lastInputTokens` INTEGER NOT NULL, `isPinned` INTEGER NOT NULL, `parentId` TEXT, `subagentType` TEXT, `workflowId` TEXT, `workflowState` TEXT, `backendInstanceId` TEXT, `workspaceId` TEXT, `contextStartAt` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `workspacePath` TEXT NOT NULL, `mode` TEXT NOT NULL, `modeBeforePlan` TEXT, `goal` TEXT, `goalStatus` TEXT, `goalTurnCount` INTEGER NOT NULL, `goalStartInputTokens` INTEGER NOT NULL, `goalStartOutputTokens` INTEGER NOT NULL, `reasoningEffort` TEXT NOT NULL, `fastMode` INTEGER NOT NULL DEFAULT 0, `providerId` TEXT, `model` TEXT, `totalInputTokens` INTEGER NOT NULL, `totalOutputTokens` INTEGER NOT NULL, `lastInputTokens` INTEGER NOT NULL, `isPinned` INTEGER NOT NULL, `parentId` TEXT, `subagentType` TEXT, `workflowId` TEXT, `workflowState` TEXT, `contextStartAt` INTEGER NOT NULL DEFAULT 0, `backendInstanceId` TEXT, `workspaceId` TEXT, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -302,6 +302,13 @@
             "affinity": "TEXT"
           },
           {
+            "fieldPath": "contextStartAt",
+            "columnName": "contextStartAt",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
             "fieldPath": "backendInstanceId",
             "columnName": "backendInstanceId",
             "affinity": "TEXT"
@@ -310,13 +317,6 @@
             "fieldPath": "workspaceId",
             "columnName": "workspaceId",
             "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "contextStartAt",
-            "columnName": "contextStartAt",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -1133,7 +1133,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f26008e87d651942e601b302a17a5981')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '37e3401c363ce2d84009ca288052a6c1')"
     ]
   }
 }

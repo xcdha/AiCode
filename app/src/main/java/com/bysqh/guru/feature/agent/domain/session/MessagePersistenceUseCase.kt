@@ -35,6 +35,7 @@ class MessagePersistenceUseCase @Inject constructor(
     private class HistoryEntry(
         val version: Long,
         val pendingToolMarker: String,
+        val contextStartAt: Long,
         val messages: List<AgentMessage>
     )
 
@@ -253,31 +254,34 @@ class MessagePersistenceUseCase @Inject constructor(
         // 避免工具循环中每轮 LLM 调用都全量读库 + 多次遍历 + JSON 解码。
         // InvalidationTracker 覆盖所有写路径（含 rewind 删除、压缩标记、冷启动清理），不会漏失效。
         val version = dbVersion.get()
+        val contextStartAt = chatSessionDao.getById(sessionId)?.contextStartAt ?: 0L
         synchronized(historyCache) {
             historyCache[sessionId]?.let { cached ->
-                if (cached.version == version && cached.pendingToolMarker == pendingToolMarker) {
+                if (cached.version == version &&
+                    cached.pendingToolMarker == pendingToolMarker &&
+                    cached.contextStartAt == contextStartAt
+                ) {
                     return cached.messages
                 }
             }
         }
         val messages = withContext(Dispatchers.IO) {
-            buildHistoryUncached(sessionId, pendingToolMarker)
+            buildHistoryUncached(sessionId, pendingToolMarker, contextStartAt)
         }
         synchronized(historyCache) {
-            historyCache[sessionId] = HistoryEntry(version, pendingToolMarker, messages)
+            historyCache[sessionId] = HistoryEntry(version, pendingToolMarker, contextStartAt, messages)
         }
         return messages
     }
 
-    private suspend fun buildHistoryUncached(sessionId: String, pendingToolMarker: String): List<AgentMessage> {
-        // 上下文起点：会话被重置过（contextStartAt > 0）时，之前的历史仍留在库里与界面上，
-        // 但不再发给模型。与压缩标记一样在回放的最前一道过滤里剔除。
-        val contextStartAt = chatSessionDao.getById(sessionId)?.contextStartAt ?: 0L
+    private suspend fun buildHistoryUncached(
+        sessionId: String,
+        pendingToolMarker: String,
+        contextStartAt: Long
+    ): List<AgentMessage> {
         val entities = agentMessageDao.getMessagesBySessionOnce(sessionId)
-            .filter {
-                !it.isCompacted && !it.isContextExcluded &&
-                    (contextStartAt <= 0L || it.timestamp >= contextStartAt)
-            }
+            .filter { !it.isCompacted && !it.isContextExcluded }
+            .filter { contextStartAt <= 0L || it.timestamp >= contextStartAt }
             .let { orderHistoryEntities(it) }
 
         // 第一遍：求 assistant 声明的 toolCallId 与 tool 结果 toolCallId 的交集。

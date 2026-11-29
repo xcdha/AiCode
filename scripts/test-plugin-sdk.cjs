@@ -13,6 +13,7 @@ function loadSdk(onPost) {
   const requests = [];
   const errors = [];
   const window = {
+    addEventListener() {},
     __aicodeBridge: {
       postMessage(message) {
         const request = JSON.parse(message);
@@ -37,6 +38,7 @@ function loadSdk(onPost) {
   };
   vm.runInNewContext(sdkSource, {
     window,
+    document: { addEventListener() {} },
     console: { error: (...args) => errors.push(args) }
   }, { filename: sdkPath });
   harness.sdk = window.aicode;
@@ -432,6 +434,8 @@ test('extended host methods forward parameters', async () => {
     }],
     [() => harness.sdk.terminal.list(), 'terminal.list', {}],
     [() => harness.sdk.chat.getRunState('s1'), 'chat.getRunState', { sessionId: 's1' }],
+    [() => harness.sdk.chat.resetSessionContext('s1'), 'chat.resetSessionContext', { sessionId: 's1' }],
+    [() => harness.sdk.chat.compactSessionContext('s1'), 'chat.compactSessionContext', { sessionId: 's1' }],
     [() => harness.sdk.chat.waitForRun('s1', { timeoutMs: 5000 }), 'chat.waitForRun', {
       sessionId: 's1', timeoutMs: 5000
     }],

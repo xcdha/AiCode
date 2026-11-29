@@ -931,7 +931,7 @@ class BackupManagerImpl @Inject constructor(
         id = id, title = title, createdAt = createdAt, updatedAt = updatedAt, workspacePath = workspacePath,
         mode = mode, modeBeforePlan = modeBeforePlan, reasoningEffort = reasoningEffort, fastMode = fastMode, providerId = providerId,
         model = model, isPinned = isPinned, parentId = parentId, subagentType = subagentType,
-        workflowId = workflowId, workflowState = workflowState,
+        workflowId = workflowId, workflowState = workflowState, contextStartAt = contextStartAt,
         backendInstanceId = backendInstanceId, workspaceId = workspaceId
     )
 
@@ -939,7 +939,7 @@ class BackupManagerImpl @Inject constructor(
         id = id, title = title, createdAt = createdAt, updatedAt = updatedAt, workspacePath = workspacePath,
         mode = mode, modeBeforePlan = modeBeforePlan, reasoningEffort = reasoningEffort, fastMode = fastMode, providerId = providerId,
         model = model, isPinned = isPinned, parentId = parentId, subagentType = subagentType,
-        workflowId = workflowId, workflowState = workflowState,
+        workflowId = workflowId, workflowState = workflowState, contextStartAt = contextStartAt,
         backendInstanceId = backendInstanceId, workspaceId = workspaceId
     )
 

@@ -153,8 +153,10 @@ TypeScript SDK 负责消息收发；使用其他语言或自行接入协议时�
 | `host.chat.setDraft` | `{text, sessionId?, append?}` | `{sessionId?, accepted}`；写入输入框，`append` 为 true 时追加，需要聊天页存活 |
 | `host.chat.stop` | `{sessionId}` | `{sessionId, accepted}`；停止该会话的 AI 轮次 |
 | `host.chat.openSession` | `{sessionId}` | `{sessionId, accepted}`；切换聊天页当前会话 |
-| `host.chat.getSession` | `{sessionId}` | `{session}` |
+| `host.chat.getSession` | `{sessionId}` | `{session}`；`session.contextStartAt` 为毫秒时间戳，`0` 表示从未重置上下文 |
 | `host.chat.renameSession` | `{sessionId, title}` | 重命名；标题最多 100 字 |
+| `host.chat.resetSessionContext` | `{sessionId}` | `{ok, sessionId, contextStartAt}`；把发给模型的历史起点设为当前时间，旧消息保留在历史列表和数据库，不再进入后续上下文 |
+| `host.chat.compactSessionContext` | `{sessionId}` | `{ok, sessionId, compacted}`；生成摘要并把旧消息标记为已压缩，运行中的会话返回 `SESSION_BUSY` |
 | `host.chat.pinSession` | `{sessionId, pinned}` | 置顶/取消置顶 |
 | `host.chat.deleteSession` | `{sessionId}` | 删除会话；需要聊天页存活 |
 | `host.chat.getRunState` | `{sessionId}` | `{sessionId, run}` |
@@ -163,6 +165,8 @@ TypeScript SDK 负责消息收发；使用其他语言或自行接入协议时�
 | `host.chat.resolveToolApproval` | `{sessionId, requestId, choice}` | `once` / `always` / `reject` |
 | `host.chat.resolveQuestion` | `{sessionId, requestId, answers}` | 回答 `AskUserQuestion` |
 | `host.chat.resolvePlanApproval` | `{sessionId, requestId, choice}` | `approve` / `refine` |
+
+`host.chat.listMessages` 的每条消息包含 `isContextExcluded`。轮数统计时排除 `isCompacted`、`isContextSummary`、`isCompactionMarker`、`isContextExcluded` 四种标记以及内容为空的 assistant 工具中间态；真实对话轮数只统计非空 assistant 回复。
 
 会话范围、消息格式、运行状态与审批行为见[页面会话接口](/advanced/plugin/ui-pages#会话与消息)。进程侧可用 `host.chat.waitForRun` 或 `agent.run.finished` Hook 等待结果；`sendMessage` 仅表示入队，不等待 AI 完成。`sendMessage` / `stop` / `openSession` / `deleteSession` 需要聊天页存活，否则返回 `CHAT_UI_UNAVAILABLE`。
 

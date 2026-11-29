@@ -34,6 +34,7 @@ import com.bysqh.guru.feature.settings.data.repository.ModelReasoningEffortRepos
 import com.bysqh.guru.feature.workspace.data.repository.WorkspaceRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
+import javax.inject.Provider
 import javax.inject.Singleton
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
@@ -70,7 +71,7 @@ class PluginChatService @Inject constructor(
     private val toolPermissionManager: ToolPermissionManager,
     private val askUserQuestionManager: AskUserQuestionManager,
     private val planApprovalManager: PlanApprovalManager,
-    private val agentWorkflow: AgentWorkflow
+    private val agentWorkflowProvider: Provider<AgentWorkflow>
 ) {
 
     suspend fun listSessions(pluginId: String, params: JsonObject): JsonElement {
@@ -300,7 +301,7 @@ class PluginChatService @Inject constructor(
         if (runStateStore.snapshot(session.id)?.running == true) {
             throw PluginHostException("SESSION_BUSY", "session is running; retry after it finishes")
         }
-        val compacted = agentWorkflow.compactSession(session.id)
+        val compacted = agentWorkflowProvider.get().compactSession(session.id)
         return buildJsonObject {
             put("ok", compacted)
             put("sessionId", session.id)

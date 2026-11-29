@@ -48,6 +48,9 @@ data class ChatSessionEntity(
     val workflowId: String? = null,
     /** 会话绑定的工作流持久化状态；null 表示无状态。 */
     val workflowState: String? = null,
+    /** 上下文起点（毫秒）；0 表示不过滤历史。 */
+    @ColumnInfo(defaultValue = "0")
+    val contextStartAt: Long = 0L,
     val backendInstanceId: String? = null,
     val workspaceId: String? = null
 ) {
@@ -80,7 +83,8 @@ data class ChatSessionEntity(
         parentId = parentId,
         subagentType = subagentType,
         workflowId = workflowId,
-        workflowState = workflowState
+        workflowState = workflowState,
+        contextStartAt = contextStartAt
     )
 
     companion object {

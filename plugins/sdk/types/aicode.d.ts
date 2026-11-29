@@ -299,6 +299,8 @@ export interface ChatSession {
   totalInputTokens: number;
   totalOutputTokens: number;
   lastInputTokens: number;
+  /** 上下文起点（毫秒）；0 表示从未重置过。统计轮数时只算该时间之后的消息。 */
+  contextStartAt: number;
 }
 
 export interface ChatToolCall {
@@ -327,6 +329,7 @@ export interface ChatMessage {
   isCompacted: boolean;
   isContextSummary: boolean;
   isCompactionMarker: boolean;
+  isContextExcluded: boolean;
   inputTokens: number;
   outputTokens: number;
   cachedInputTokens: number;
@@ -371,6 +374,18 @@ export interface ChatWaitForRunResult {
   sessionId: string;
   timedOut: boolean;
   run: ChatRun;
+}
+
+export interface ChatContextResetResult {
+  ok: boolean;
+  sessionId: string;
+  contextStartAt: number;
+}
+
+export interface ChatContextCompactResult {
+  ok: boolean;
+  sessionId: string;
+  compacted: boolean;
 }
 
 /** 待确认的工具调用。 */
@@ -843,6 +858,10 @@ export interface AicodeBridge {
     /** 提交删除请求；accepted 表示已入队。 */
     deleteSession(sessionId: string): Promise<{ sessionId: string; accepted: boolean }>;
     getRunState(sessionId: string): Promise<ChatRunStateResult>;
+    /** 纯截断：旧消息仍保留，只重设发给模型的上下文起点。 */
+    resetSessionContext(sessionId: string): Promise<ChatContextResetResult>;
+    /** 生成摘要并标记旧消息；运行中的会话返回 SESSION_BUSY。 */
+    compactSessionContext(sessionId: string): Promise<ChatContextCompactResult>;
     waitForRun(sessionId: string, options?: { timeoutMs?: number }): Promise<ChatWaitForRunResult>;
     listApprovals(sessionId: string): Promise<ChatApprovalsResult>;
     /** `always` 仅在 `rememberablePatterns` 非空时可用。 */

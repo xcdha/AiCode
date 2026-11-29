@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.bysqh.guru.feature.agent.data.local.database.AgentDatabase
 import com.bysqh.guru.feature.agent.data.local.entity.AgentMessageEntity
 import com.bysqh.guru.feature.agent.data.local.entity.ChatSessionEntity
+import com.bysqh.guru.feature.agent.domain.model.id
 import com.bysqh.guru.feature.agent.domain.session.MessagePersistenceUseCase
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -82,6 +83,26 @@ class ContextStartAtHistoryTest {
     }
 
     @Test
+    fun contextStartAtInvalidatesCachedHistoryWithoutDeletingMessages() = runTest {
+        dao.insertAll(
+            listOf(
+                message("user-1", 100),
+                message("assistant-1", 101, role = "ASSISTANT"),
+                message("user-2", 200),
+                message("assistant-2", 201, role = "ASSISTANT")
+            )
+        )
+        val persistence = MessagePersistenceUseCase(dao, db.chatSessionDao(), db)
+        assertEquals(4, persistence.buildHistory(SESSION, "pending").size)
+
+        db.chatSessionDao().updateContextStartAt(SESSION, 200L)
+
+        val ids = persistence.buildHistory(SESSION, "pending").map { it.id }
+        assertEquals(listOf("user-2", "assistant-2"), ids)
+        assertEquals(4, dao.getMessagesBySessionOnce(SESSION).size)
+    }
+
+    @Test
     fun contextStartAtCombinesWithContextExcluded() = runTest {
         dao.insertAll(
             listOf(
@@ -98,6 +119,15 @@ class ContextStartAtHistoryTest {
             .map { it.id }
         assertEquals(listOf("user-2", "user-4"), ids)
         assertTrue(ids.none { it == "user-3" })
+    }
+
+    @Test
+    fun entityConversionsPreserveContextStartAt() {
+        val entity = ChatSessionEntity(id = SESSION, title = "t", createdAt = 1L, updatedAt = 2L, contextStartAt = 123L)
+        assertEquals(123L, entity.toDomain().contextStartAt)
+
+        val restored = ChatSessionEntity.fromDomain(entity.toDomain())
+        assertEquals(123L, restored.contextStartAt)
     }
 
     private companion object {

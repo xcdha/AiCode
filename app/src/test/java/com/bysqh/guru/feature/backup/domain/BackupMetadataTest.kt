@@ -41,7 +41,12 @@ class BackupMetadataTest {
         )
         assertNull(legacy.backendInstanceId)
         assertNull(legacy.workspaceId)
-        val bound = legacy.copy(backendInstanceId = "instance", workspaceId = "workspace")
+        assertEquals(0L, legacy.contextStartAt)
+        val bound = legacy.copy(
+            backendInstanceId = "instance",
+            workspaceId = "workspace",
+            contextStartAt = 123L
+        )
         val restored = json.decodeFromString<ChatSessionDto>(json.encodeToString(ChatSessionDto.serializer(), bound))
         assertEquals(bound, restored)
     }

@@ -66,12 +66,18 @@ class PluginChatServiceTest {
         mode = mode
     )
 
-    private fun message(id: String, timestamp: Long, content: String = id) = AgentMessageEntity(
+    private fun message(
+        id: String,
+        timestamp: Long,
+        content: String = id,
+        contextExcluded: Boolean = false
+    ) = AgentMessageEntity(
         id = id,
         sessionId = "session-1",
         role = "user",
         content = content,
-        timestamp = timestamp
+        timestamp = timestamp,
+        isContextExcluded = contextExcluded
     )
 
     private fun service(
@@ -119,7 +125,7 @@ class PluginChatServiceTest {
             toolPermissionManager = toolPermissionManager,
             askUserQuestionManager = askUserQuestionManager,
             planApprovalManager = planApprovalManager,
-            agentWorkflow = workflow
+            agentWorkflowProvider = javax.inject.Provider { workflow }
         )
     }
 
@@ -216,7 +222,7 @@ class PluginChatServiceTest {
     fun listMessages_returnsChronologicalPage() = runTest {
         val messageDao = mockk<AgentMessageDao>(relaxed = true)
         coEvery { messageDao.getMessagesPageDescending("session-1", null, null, 51) } returns
-            listOf(message("m2", 2), message("m1", 1))
+            listOf(message("m2", 2, contextExcluded = true), message("m1", 1))
         val sessionUseCase = mockk<SessionUseCase>(relaxed = true)
         coEvery { sessionUseCase.getSessionById("session-1") } returns session()
         val service = service(messageDao = messageDao, sessionUseCase = sessionUseCase)
@@ -228,6 +234,7 @@ class PluginChatServiceTest {
         val ids = result["messages"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content }
         assertEquals(listOf("m1", "m2"), ids)
         assertFalse(result["hasMore"]!!.jsonPrimitive.boolean)
+        assertEquals(true, result["messages"]!!.jsonArray[1].jsonObject["isContextExcluded"]!!.jsonPrimitive.boolean)
     }
 
     @Test
@@ -335,6 +342,17 @@ class PluginChatServiceTest {
         }) as JsonObject
         assertEquals(false, waited["timedOut"]!!.jsonPrimitive.boolean)
         assertEquals("success", waited["run"]!!.jsonObject["status"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun getSessionIncludesContextStartAt() = runTest {
+        val sessionUseCase = mockk<SessionUseCase>(relaxed = true)
+        coEvery { sessionUseCase.getSessionById("session-1") } returns session().copy(contextStartAt = 987L)
+        val service = service(sessionUseCase = sessionUseCase)
+
+        val result = service.getSession(pluginId, buildJsonObject { put("sessionId", "session-1") }) as JsonObject
+
+        assertEquals(987L, result["session"]!!.jsonObject["contextStartAt"]!!.jsonPrimitive.content.toLong())
     }
 
     @Test

@@ -160,8 +160,10 @@ const file = await guru.fs.read(ctx.workspace + '/README.md', {contextKey: ctx.c
 | `guru.chat.setDraft(text, options?)` | 把文本写入输入框；`options.sessionId` 缺省当前会话，`options.append` 为 true 时追加。需要聊天页存活 |
 | `guru.chat.stop(sessionId)` | 停止该会话正在运行的 AI 轮次 |
 | `guru.chat.openSession(sessionId)` | 把聊天页切换到该会话 |
-| `guru.chat.getSession(sessionId)` | 返回单个会话 |
+| `guru.chat.getSession(sessionId)` | 返回单个会话；`session.contextStartAt` 为毫秒时间戳，`0` 表示从未重置上下文 |
 | `guru.chat.renameSession(sessionId, title)` | 重命名；标题最多 100 字 |
+| `guru.chat.resetSessionContext(sessionId)` | 把发给模型的上下文起点设为当前时间；返回 `{ok, sessionId, contextStartAt}`，旧消息保留在历史列表和数据库 |
+| `guru.chat.compactSessionContext(sessionId)` | 生成摘要并标记旧消息已压缩；返回 `{ok, sessionId, compacted}`，运行中的会话返回 `SESSION_BUSY` |
 | `guru.chat.pinSession(sessionId, pinned)` | 置顶/取消置顶 |
 | `guru.chat.deleteSession(sessionId)` | 返回 `{sessionId, accepted}`，表示删除请求已入队；由聊天页取消在途任务并删除会话及消息 |
 | `guru.chat.getRunState(sessionId)` | 返回 `{sessionId, run}`，`run` 含 `running`、`status`、`startedAt`、`finishedAt`、`error?` |
@@ -171,7 +173,7 @@ const file = await guru.fs.read(ctx.workspace + '/README.md', {contextKey: ctx.c
 | `guru.chat.resolveQuestion(sessionId, requestId, answers)` | `answers` 为 `[{question, selected: [...], customText?}]` |
 | `guru.chat.resolvePlanApproval(sessionId, requestId, choice)` | `choice` 为 `approve` / `refine` |
 
-会话与消息读取仅限当前工作区；跨工作区的会话 id 返回 `SESSION_FORBIDDEN`。`sendMessage` / `stop` / `openSession` 需要聊天页 ViewModel 存活（App 主界面存在时即满足），否则返回 `CHAT_UI_UNAVAILABLE`；请求队列已满时返回 `CHAT_BUSY`。常见错误码还包括 `PLUGIN_INACTIVE`、`WORKSPACE_UNAVAILABLE`、`SESSION_NOT_FOUND`、`MODE_UNSUPPORTED` 与 `PARAM_INVALID`。
+会话与消息读取仅限当前工作区；跨工作区的会话 id 返回 `SESSION_FORBIDDEN`。`listMessages` 返回的消息包含 `isContextExcluded`，统计真实轮数时应与 `isCompacted`、`isContextSummary`、`isCompactionMarker` 一并排除，并忽略内容为空的 assistant 工具中间态。`sendMessage` / `stop` / `openSession` 需要聊天页 ViewModel 存活（App 主界面存在时即满足），否则返回 `CHAT_UI_UNAVAILABLE`；请求队列已满时返回 `CHAT_BUSY`。常见错误码还包括 `PLUGIN_INACTIVE`、`WORKSPACE_UNAVAILABLE`、`SESSION_NOT_FOUND`、`MODE_UNSUPPORTED` 与 `PARAM_INVALID`。
 
 `sendMessage` 只表示请求已入队，不等待 AI 完成。插件可以监听页面的 `chat.run.finished` 事件、已有的 `agent.run.finished` hook（payload 含 `sessionId`），或调用 `waitForRun` / `listMessages`。消息对象包含 `id`、`role`、`content`、`timestamp`、`toolName`、`isError`、压缩标记、token 计数，以及可选的 `reasoning`（最多 8000 字符）、`toolCalls`（最多 50 条，单条参数最多 4000 字符）与 `attachments`（最多 20 条，不含宿主本地路径）。
 

@@ -215,6 +215,7 @@ data class ChatSessionDto(
     val subagentType: String? = null,
     val workflowId: String? = null,
     val workflowState: String? = null,
+    val contextStartAt: Long = 0L,
     val backendInstanceId: String? = null,
     val workspaceId: String? = null
 )

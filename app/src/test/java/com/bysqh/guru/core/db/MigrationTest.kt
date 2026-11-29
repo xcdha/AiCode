@@ -126,6 +126,26 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate_69_to_70_addsContextStartAtDefaultingToZero() {
+        helper.createDatabase(dbName, 69).close()
+
+        val db = Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
+            .addMigrations(*MigrationLoader.loadMigrations(context))
+            .build()
+        var contextStartAtDefault: String? = null
+        db.openHelper.writableDatabase
+            .query("PRAGMA table_info(`chat_sessions`)")
+            .use { cursor ->
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(1) == "contextStartAt") contextStartAtDefault = cursor.getString(4)
+                }
+            }
+        db.close()
+
+        assertEquals("迁移 70 应新增默认 0 的 contextStartAt 列", "0", contextStartAtDefault)
+    }
+
+    @Test
     fun migrate_58_to_59_adds_backup_targets() {
         helper.createDatabase(dbName, 58).close()
 
