@@ -2,7 +2,7 @@ name: Upstream Sync Validation
 
 on:
   push:
-    branches: ['sync/**']
+    branches: ['sync/**', 'feat/**']
     paths-ignore:
       - '**.md'
       - 'docs/**'
