@@ -11,6 +11,33 @@ import org.junit.Test
 class PluginThemeTokensTest {
 
     @Test
+    fun upstreamAicodeTokens_areAliasesOfGuruTokens() {
+        val variables = PluginThemeTokens.variables(LightColorScheme, LightSemanticColors, 1.25f)
+
+        for (suffix in listOf(
+            "bg", "surface", "surface-variant", "on-surface", "on-surface-variant",
+            "primary", "on-primary", "primary-container", "primary-soft", "tertiary",
+            "tertiary-soft", "outline", "outline-soft", "error", "success", "success-soft",
+            "warning", "warning-container", "warning-soft", "page-bg", "card-surface",
+            "subtle-text", "subtle-border", "space-xs", "space-sm", "space-md", "space-lg",
+            "space-xl", "radius-xs", "radius-sm", "radius-md", "radius-md-large", "radius-lg",
+            "radius-xl", "font-scale", "touch-target", "switch-track", "switch-thumb", "font-sans",
+            "font-mono", "text-field-border", "text-field-focused-bg", "text-field-disabled-border",
+            "text-field-disabled-text", "dialog-surface"
+        )) {
+            assertEquals(suffix, variables["--guru-$suffix"], variables["--aicode-$suffix"])
+        }
+        assertEquals(variables["--guru-bg"], variables["--aicode-background"])
+        assertEquals(variables["--guru-on-surface"], variables["--aicode-fg"])
+        assertEquals(variables["--guru-on-surface"], variables["--aicode-text"])
+        assertEquals(variables["--guru-on-surface-variant"], variables["--aicode-text-secondary"])
+        assertEquals(variables["--guru-outline"], variables["--aicode-border"])
+        assertEquals(variables["--guru-primary"], variables["--aicode-accent"])
+        assertEquals(variables["--guru-error"], variables["--aicode-danger"])
+        assertEquals(variables["--guru-surface"], variables["--aicode-input-bg"])
+    }
+
+    @Test
     fun lightTextFields_useAppOutlineAndFocusedSurface() {
         val variables = PluginThemeTokens.variables(LightColorScheme, LightSemanticColors, 1f)
 

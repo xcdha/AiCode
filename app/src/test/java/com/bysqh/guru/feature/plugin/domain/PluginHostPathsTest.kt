@@ -21,6 +21,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -116,6 +117,76 @@ class PluginHostPathsTest {
 
         assertEquals("""{"content":"n","size":1}""", paths.read("~/notes.md").toString())
         assertEquals("""{"content":"mk","size":2}""", paths.read("src/main.kt").toString())
+    }
+
+    @Test
+    fun legacyAicodeGlobalPaths_mapToGuruConfigRoot() {
+        stubFile("$GURU/mcp.json", size = 2)
+        every { fileAccess.readFile("$GURU/mcp.json") } returns "{}"
+        assertEquals("""{"content":"{}","size":2}""", paths.read("~/.aicode/mcp.json").toString())
+        assertEquals("""{"content":"{}","size":2}""", paths.read("/root/.aicode/mcp.json").toString())
+
+        stubParent("$GURU/mcp.json", GURU)
+        every { fileAccess.writeFile("$GURU/mcp.json", "{\"mcpServers\":{}}") } returns Unit
+        assertOk(paths.write("$HOME/.aicode/mcp.json", "{\"mcpServers\":{}}"))
+        verify { fileAccess.writeFile("$GURU/mcp.json", "{\"mcpServers\":{}}") }
+
+        assertCode("PATH_DENIED") { paths.write("$HOME/.aicode", "x") }
+        assertCode("PATH_DENIED") { paths.delete("$HOME/.aicode") }
+    }
+
+    @Test
+    fun legacyAicodeProjectPaths_mapToWorkspaceGuruConfigRoot() {
+        stubFile("$WORKSPACE/.guru/mcp.json", size = 2)
+        every { fileAccess.readFile("$WORKSPACE/.guru/mcp.json") } returns "{}"
+        assertEquals("""{"content":"{}","size":2}""", paths.read(".aicode/mcp.json").toString())
+        assertEquals("""{"content":"{}","size":2}""", paths.read("$WORKSPACE/.aicode/mcp.json").toString())
+
+        stubParent("$WORKSPACE/.guru/mcp.json", "$WORKSPACE/.guru")
+        every { fileAccess.writeFile("$WORKSPACE/.guru/mcp.json", "{}") } returns Unit
+        assertOk(paths.write(".aicode/mcp.json", "{}"))
+        verify { fileAccess.writeFile("$WORKSPACE/.guru/mcp.json", "{}") }
+
+        assertEquals(
+            PluginWatchTarget.Remote("$WORKSPACE/.guru/mcp.json"),
+            paths.watchTarget(".aicode/mcp.json", { null })
+        )
+        assertCode("PATH_DENIED") { paths.write("$WORKSPACE/.aicode", "x") }
+        assertCode("PATH_DENIED") { paths.mkdir("$WORKSPACE/.aicode") }
+        assertCode("PATH_DENIED") { paths.delete("$WORKSPACE/.aicode") }
+        assertCode("PATH_DENIED") { paths.copy("$WORKSPACE/a", "$WORKSPACE/.aicode", true) }
+        assertCode("PATH_DENIED") { paths.rename("$WORKSPACE/a", "$WORKSPACE/.aicode") }
+
+        val localPaths = realBackendPaths()
+        val globalConfig = File(tmp.root, "guru/mcp.json").apply {
+            writeText("{\"mcpServers\":{\"global\":{}}}")
+        }
+        val projectConfig = File(tmp.root, "workspace/.guru/mcp.json").apply {
+            parentFile?.mkdirs()
+            writeText("{\"mcpServers\":{\"project\":{}}}")
+        }
+        assertEquals(
+            "{\"mcpServers\":{\"global\":{}}}",
+            localPaths.read("~/.aicode/mcp.json").jsonObject.getValue("content").jsonPrimitive.content
+        )
+        assertEquals(
+            "{\"mcpServers\":{\"project\":{}}}",
+            localPaths.read("$WORKSPACE/.aicode/mcp.json").jsonObject.getValue("content").jsonPrimitive.content
+        )
+        assertOk(localPaths.write("~/.aicode/new.json", "global"))
+        assertEquals("global", File(globalConfig.parentFile, "new.json").readText())
+        assertOk(localPaths.write("$WORKSPACE/.aicode/new.json", "project"))
+        assertEquals("project", File(projectConfig.parentFile, "new.json").readText())
+    }
+
+    @Test
+    fun legacyAicodePathMapping_doesNotChangeOtherAicodeDirectories() {
+        stubFile("$WORKSPACE/project/.aicode/mcp.json", size = 2)
+        every { fileAccess.readFile("$WORKSPACE/project/.aicode/mcp.json") } returns "{}"
+        assertEquals(
+            """{"content":"{}","size":2}""",
+            paths.read("project/.aicode/mcp.json").toString()
+        )
     }
 
     @Test
@@ -339,7 +410,7 @@ class PluginHostPathsTest {
         assertCode("IO_ERROR") { paths.write("$WORKSPACE/broken.txt", "x") }
     }
 
-    private fun useBackendPathResolution() {
+    private fun useBackendPathResolution(): LocalFileAccess {
         val workspace = mockk<WorkspaceRepository>()
         val installer = mockk<ContainerInstaller>()
         val settings = mockk<ContainerSettingsRepository>()
@@ -351,6 +422,45 @@ class PluginHostPathsTest {
         every { fileAccess.resolvePath(any(), any()) } answers {
             access.resolvePath(firstArg(), secondArg())
         }
+        return access
+    }
+
+    private fun realBackendPaths(): PluginHostPaths {
+        val workspace = mockk<WorkspaceRepository>()
+        val installer = mockk<ContainerInstaller>()
+        val settings = mockk<ContainerSettingsRepository>()
+        every { workspace.currentPath() } returns File(tmp.root, "workspace").apply { mkdirs() }.path
+        every { installer.guruDir } returns File(tmp.root, "guru").apply { mkdirs() }
+        every { installer.rootfsDirFor(any()) } returns File(tmp.root, "rootfs").apply { mkdirs() }
+        every { settings.activeProfileFlow } returns emptyFlow()
+        val access = LocalFileAccess(WorkspacePathMapper(workspace, installer, settings, homeResolver))
+        return PluginHostPaths(access, homeResolver, { WORKSPACE }, PLUGIN_ID)
+    }
+
+    @Test
+    fun legacyAicodePaths_reachPersistentGuruStorageThroughLocalBackend() {
+        val guruDir = File(tmp.root, "guru").apply { mkdirs() }
+        val workspaceDir = File(tmp.root, "workspace").apply { mkdirs() }
+        File(guruDir, "mcp.json").writeText("{\"mcpServers\":{\"global\":{}}}")
+        val projectConfig = File(workspaceDir, ".guru/mcp.json").apply {
+            parentFile?.mkdirs()
+            writeText("{\"mcpServers\":{\"project\":{}}}")
+        }
+        val localPaths = realBackendPaths()
+
+        assertEquals(
+            "{\"mcpServers\":{\"global\":{}}}",
+            localPaths.read("~/.aicode/mcp.json").jsonObject.getValue("content").jsonPrimitive.content
+        )
+        assertEquals(
+            "{\"mcpServers\":{\"project\":{}}}",
+            localPaths.read("$WORKSPACE/.aicode/mcp.json").jsonObject.getValue("content").jsonPrimitive.content
+        )
+        assertOk(localPaths.write("~/.aicode/new.json", "global"))
+        assertEquals("global", File(guruDir, "new.json").readText())
+        assertOk(localPaths.write("$WORKSPACE/.aicode/new.json", "project"))
+        assertEquals("project", File(workspaceDir, ".guru/new.json").readText())
+        assertEquals(projectConfig, File(workspaceDir, ".guru/mcp.json"))
     }
 
     @Test
