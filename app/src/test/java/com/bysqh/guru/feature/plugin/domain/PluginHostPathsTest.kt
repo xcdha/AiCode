@@ -133,6 +133,39 @@ class PluginHostPathsTest {
 
         assertCode("PATH_DENIED") { paths.write("$HOME/.aicode", "x") }
         assertCode("PATH_DENIED") { paths.delete("$HOME/.aicode") }
+        assertCode("PATH_INVALID") { paths.write("$HOME/.aicode/../outside.txt", "x") }
+        assertCode("PATH_INVALID") { paths.write("$HOME/.aicode/memory/../mcp.json", "x") }
+    }
+
+    @Test
+    fun legacyAicodeHomePath_tracksNonRootContainerHome() {
+        val customHome = "/home/operator"
+        every { homeResolver.home() } returns customHome
+        every { homeResolver.guruRoot() } returns "$customHome/.guru"
+        every { homeResolver.expandHome(any()) } answers {
+            val path = firstArg<String>()
+            when {
+                path == "~" -> customHome
+                path.startsWith("~/") -> customHome + path.removePrefix("~")
+                else -> path
+            }
+        }
+        val customPaths = PluginHostPaths(fileAccess, homeResolver, { "$customHome/workspace" }, PLUGIN_ID)
+        stubFile("$customHome/.guru/mcp.json", size = 2)
+        every { fileAccess.readFile("$customHome/.guru/mcp.json") } returns "{}"
+
+        assertEquals(
+            """{"content":"{}","size":2}""",
+            customPaths.read("~/.aicode/mcp.json").toString()
+        )
+        assertEquals(
+            """{"content":"{}","size":2}""",
+            customPaths.read("$customHome/.aicode/mcp.json").toString()
+        )
+        assertEquals(
+            """{"content":"{}","size":2}""",
+            customPaths.read("/root/.aicode/mcp.json").toString()
+        )
     }
 
     @Test

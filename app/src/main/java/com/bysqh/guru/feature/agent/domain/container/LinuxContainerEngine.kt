@@ -788,6 +788,27 @@ class LinuxContainerEngine @Inject constructor(
     private fun shellSingleQuote(value: String): String =
         "'" + value.replace("'", "'\\''") + "'"
 
+    private fun legacyAicodeHome(profile: ContainerProfile): String =
+        profile.env["HOME"]?.trim()?.takeIf { it.startsWith('/') }?.let {
+            java.io.File(it).toPath().normalize().toString().trimEnd('/').ifEmpty { "/" }
+        } ?: pathHomeResolver.home().trimEnd('/').ifEmpty { "/root" }
+
+    private fun addGuruConfigBindings(argv: MutableList<String>, profile: ContainerProfile) {
+        val guruDir = containerInstaller.guruDir.apply { mkdirs() }
+        val containerHome = legacyAicodeHome(profile).trimEnd('/')
+        val homePrefix = containerHome.takeUnless { it.isEmpty() }
+        val bindings = linkedMapOf(
+            "/root/.guru" to guruDir.absolutePath,
+            "/root/.aicode" to guruDir.absolutePath,
+            "${homePrefix.orEmpty()}/.guru" to guruDir.absolutePath,
+            "${homePrefix.orEmpty()}/.aicode" to guruDir.absolutePath
+        )
+        bindings.forEach { (target, source) ->
+            argv.add("-b")
+            argv.add("$source:$target")
+        }
+    }
+
     /**
      * 构造实验性 tawcroot 调用的公共前缀 argv（含 `--` 分隔符，不含最终的客户机命令）。
      * tawcroot CLI：`tawcroot [-s] -r ROOTFS [-b SRC:DST]... -- CMD [ARGS...]`
@@ -814,12 +835,7 @@ class LinuxContainerEngine @Inject constructor(
             argv.add("-b")
             argv.add("$projectPath:/root/workspace")
         }
-        val guruDir = containerInstaller.guruDir.apply { mkdirs() }
-        argv.add("-b")
-        argv.add("${guruDir.absolutePath}:/root/.guru")
-        // 原版上游插件仍可能通过 HOME/.aicode 直接访问配置；两个容器路径共享同一持久化目录。
-        argv.add("-b")
-        argv.add("${guruDir.absolutePath}:/root/.aicode")
+        addGuruConfigBindings(argv, profile)
         for (b in profile.extraBindings) {
             argv.add("-b")
             argv.add(if (':' in b) b else "$b:$b")
@@ -832,7 +848,7 @@ class LinuxContainerEngine @Inject constructor(
      * 构造 PRoot 调用的公共前缀 argv：proot 二进制 + rootfs + 标准绑定 + 伪 root + 工作区绑定，
      * 但**不含**最终的客户机命令（由各调用方自行追加 `/bin/sh -c …` 或 `exec` 形式）。
      */
-    private fun buildBaseProotArgv(
+    internal fun buildBaseProotArgv(
         projectPath: String?,
         profile: ContainerProfile,
         workingDir: String? = null
@@ -871,12 +887,7 @@ class LinuxContainerEngine @Inject constructor(
         // mcp.json（MCP 配置）。宿主物理目录独立于 rootfs，容器升级重装不丢用户数据。
         // 基础解释器 python3(3.12) 与 git 由进入终端时的初始化菜单（provision.sh）安装；
         // node 等其他运行时仍由 skill / 用户自行保证。proot 的 -b 要求源路径存在，故先确保目录已建。
-        val guruDir = containerInstaller.guruDir.apply { mkdirs() }
-        argv.add("-b")
-        argv.add("${guruDir.absolutePath}:/root/.guru")
-        // 原版上游插件仍可能通过 HOME/.aicode 直接访问配置；两个容器路径共享同一持久化目录。
-        argv.add("-b")
-        argv.add("${guruDir.absolutePath}:/root/.aicode")
+        addGuruConfigBindings(argv, profile)
 
         // profile 的额外绑定与参数：内置与导入容器默认也在此注入（见 ContainerProfile.DEFAULT_PROOT_ARGS），
         // 与用户手动添加同一条路径，保证参数落在 argv 末尾。
