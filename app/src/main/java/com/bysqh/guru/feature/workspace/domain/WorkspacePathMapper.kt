@@ -122,7 +122,7 @@ class WorkspacePathMapper @Inject constructor(
     private fun rootfsRoot(): File = containerInstaller.rootfsDirFor(currentProfile)
 
     /** AI 配置目录在当前容器 HOME 下的路径（独立于 rootfs）。 */
-    private fun guruContainerRoot(): String = pathHomeResolver.guruRoot().trimEnd('/')
+    private fun guruContainerRoot(): String = pathHomeResolver.home().trimEnd('/') + "/.guru"
 
     /** AI 配置目录在宿主上的根（容器内当前 HOME/.guru 即此目录，独立于 rootfs）。 */
     private fun guruRoot(): File = containerInstaller.guruDir
