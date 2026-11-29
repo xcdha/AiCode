@@ -118,6 +118,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import java.util.Calendar
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -175,6 +176,7 @@ class AgentRunManager @Inject constructor(
     private val sessionJobs = ConcurrentHashMap<String, Job>()
     private val externalSessionIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val commandJobs = ConcurrentHashMap<String, Job>()
+    private val sessionExecutionLock = Any()
     private val chatRequestConsumerId = UUID.randomUUID().toString()
     private val goalEmptyTurnCounts = ConcurrentHashMap<String, Int>()
 
@@ -572,34 +574,36 @@ class AgentRunManager @Inject constructor(
         targetSessionId: String? = null
     ) {
         val sid = targetSessionId ?: return
-        val isCurrentRunning = sessionJobs[sid]?.isActive == true || sid in _runningCommandSessions.value
-        if (isCurrentRunning) {
-            val req = QueuedRequest(
-                id = UUID.randomUUID().toString(),
-                request = request,
-                modelRequest = modelRequest,
-                currentFile = currentFile,
-                selectedCode = selectedCode,
-                projectRoot = projectRoot,
-                inputImages = inputImages,
-                inputAttachments = inputAttachments,
-                isAutoTrigger = isAutoTrigger,
-                persistUserMessage = persistUserMessage
-            )
-            _queuedRequests.update { all -> all + (sid to ((all[sid] ?: emptyList()) + req)) }
-        } else {
-            executeAgentRequestStream(
-                request = request,
-                modelRequest = modelRequest,
-                currentFile = currentFile,
-                selectedCode = selectedCode,
-                projectRoot = projectRoot,
-                inputImages = inputImages,
-                inputAttachments = inputAttachments,
-                targetSessionId = sid,
-                isAutoTrigger = isAutoTrigger,
-                persistUserMessage = persistUserMessage
-            )
+        synchronized(sessionExecutionLock) {
+            val isCurrentRunning = sessionJobs[sid]?.isActive == true || sid in _runningCommandSessions.value
+            if (isCurrentRunning) {
+                val req = QueuedRequest(
+                    id = UUID.randomUUID().toString(),
+                    request = request,
+                    modelRequest = modelRequest,
+                    currentFile = currentFile,
+                    selectedCode = selectedCode,
+                    projectRoot = projectRoot,
+                    inputImages = inputImages,
+                    inputAttachments = inputAttachments,
+                    isAutoTrigger = isAutoTrigger,
+                    persistUserMessage = persistUserMessage
+                )
+                _queuedRequests.update { all -> all + (sid to ((all[sid] ?: emptyList()) + req)) }
+            } else {
+                executeAgentRequestStream(
+                    request = request,
+                    modelRequest = modelRequest,
+                    currentFile = currentFile,
+                    selectedCode = selectedCode,
+                    projectRoot = projectRoot,
+                    inputImages = inputImages,
+                    inputAttachments = inputAttachments,
+                    targetSessionId = sid,
+                    isAutoTrigger = isAutoTrigger,
+                    persistUserMessage = persistUserMessage
+                )
+            }
         }
     }
 
@@ -677,7 +681,9 @@ class AgentRunManager @Inject constructor(
             inputAttachments = next.inputAttachments,
             targetSessionId = sessionId,
             isAutoTrigger = next.isAutoTrigger,
-            persistUserMessage = next.persistUserMessage
+            persistUserMessage = next.persistUserMessage,
+            skipTitleUpdate = next.skipTitleUpdate,
+            notificationSeqs = next.notificationSeqs
         )
     }
 
@@ -723,33 +729,61 @@ class AgentRunManager @Inject constructor(
 
     /** /compress：手动压缩当前会话上下文；结束后续跑队列。 */
     fun compactSession(sessionId: String) {
-        if (isSessionRunning(sessionId) || sessionId in _runningCommandSessions.value) return
-        markCommandStarted(sessionId)
-        val job = scope.launch(
-            context = BackendExecutionContext.bind(executionBackendRegistry.currentBackend()),
-            start = CoroutineStart.LAZY
-        ) {
-            var cancelled = false
-            try {
-                runCompaction(sessionId)
-            } catch (e: CancellationException) {
-                cancelled = true
-                throw e
-            } finally {
-                if (commandJobs[sessionId] == coroutineContext[Job]) {
-                    commandJobs.remove(sessionId)
+        synchronized(sessionExecutionLock) {
+            if (isSessionRunning(sessionId) || sessionId in _runningCommandSessions.value) return
+            markCommandStarted(sessionId)
+            val job = scope.launch(
+                context = BackendExecutionContext.bind(executionBackendRegistry.currentBackend()),
+                start = CoroutineStart.LAZY
+            ) {
+                var cancelled = false
+                try {
+                    runCompaction(sessionId)
+                } catch (e: CancellationException) {
+                    cancelled = true
+                    throw e
+                } finally {
+                    if (commandJobs[sessionId] == coroutineContext[Job]) {
+                        commandJobs.remove(sessionId)
+                    }
+                    finishCommand(sessionId, cancelled = cancelled, followUp = null)
                 }
+            }
+            commandJobs[sessionId] = job
+            job.start()
+        }
+    }
+
+    /** 插件入口：占用与原生 /compress 共用的会话命令状态，并等待摘要写入完成。 */
+    suspend fun compactSessionAndAwait(sessionId: String): Boolean? {
+        val owner = coroutineContext[Job]
+        synchronized(sessionExecutionLock) {
+            if (sessionJobs[sessionId]?.isActive == true || sessionId in _runningCommandSessions.value) {
+                return null
+            }
+            markCommandStarted(sessionId)
+            if (owner != null) commandJobs[sessionId] = owner
+        }
+
+        var cancelled = false
+        return try {
+            runCompaction(sessionId)
+        } catch (e: CancellationException) {
+            cancelled = true
+            throw e
+        } finally {
+            synchronized(sessionExecutionLock) {
+                if (owner != null && commandJobs[sessionId] == owner) commandJobs.remove(sessionId)
                 finishCommand(sessionId, cancelled = cancelled, followUp = null)
             }
         }
-        commandJobs[sessionId] = job
-        job.start()
     }
 
-    private suspend fun runCompaction(sessionId: String) {
+    private suspend fun runCompaction(sessionId: String): Boolean {
         clearStreamingAssistant(sessionId)
         setCompacting(sessionId, true)
         var failed = false
+        var compacted = false
         try {
             val session = sessionUseCase.getSessionById(sessionId)
             val sessionDomain = session?.toDomain()
@@ -770,7 +804,7 @@ class AgentRunManager @Inject constructor(
                     persistence = roomTurnPersistence(sessionId)
                 )
             )
-            val changed = workflowRegistry.resolve(session?.workflowId).compactSession(compactionContext) { event ->
+            compacted = workflowRegistry.resolve(session?.workflowId).compactSession(compactionContext) { event ->
                 when (event) {
                     is AgentEvent.CompactionStarted -> setCompacting(sessionId, true)
                     AgentEvent.CompactionFinished -> {
@@ -791,7 +825,7 @@ class AgentRunManager @Inject constructor(
                     else -> {}
                 }
             }
-            if (!failed && !changed) {
+            if (!failed && !compacted) {
                 messagePersistenceUseCase.persist(
                     sessionId = sessionId,
                     role = MessageRole.ASSISTANT,
@@ -810,6 +844,7 @@ class AgentRunManager @Inject constructor(
         } finally {
             setCompacting(sessionId, false)
         }
+        return compacted && !failed
     }
 
     /** /usage：输出今日与累计调用次数、token 用量与预估费用。 */
@@ -1463,6 +1498,52 @@ class AgentRunManager @Inject constructor(
     }
 
     fun executeAgentRequestStream(
+        request: String,
+        modelRequest: String = request,
+        currentFile: String? = null,
+        selectedCode: String? = null,
+        projectRoot: String = "",
+        inputImages: List<AgentImage> = emptyList(),
+        inputAttachments: List<AgentAttachment> = emptyList(),
+        targetSessionId: String? = null,
+        isAutoTrigger: Boolean = false,
+        persistUserMessage: Boolean = true,
+        skipTitleUpdate: Boolean = false,
+        notificationSeqs: List<Long> = emptyList()
+    ): Job {
+        val sessionId = targetSessionId ?: return executeAgentRequestStreamLocked(
+            request, modelRequest, currentFile, selectedCode, projectRoot, inputImages,
+            inputAttachments, targetSessionId, isAutoTrigger, persistUserMessage,
+            skipTitleUpdate, notificationSeqs
+        )
+        synchronized(sessionExecutionLock) {
+            if (sessionJobs[sessionId]?.isActive == true || sessionId in _runningCommandSessions.value) {
+                val queued = QueuedRequest(
+                    id = UUID.randomUUID().toString(),
+                    request = request,
+                    modelRequest = modelRequest,
+                    currentFile = currentFile,
+                    selectedCode = selectedCode,
+                    projectRoot = projectRoot,
+                    inputImages = inputImages,
+                    inputAttachments = inputAttachments,
+                    isAutoTrigger = isAutoTrigger,
+                    persistUserMessage = persistUserMessage,
+                    skipTitleUpdate = skipTitleUpdate,
+                    notificationSeqs = notificationSeqs
+                )
+                _queuedRequests.update { all -> all + (sessionId to ((all[sessionId] ?: emptyList()) + queued)) }
+                return Job().apply { complete() }
+            }
+            return executeAgentRequestStreamLocked(
+                request, modelRequest, currentFile, selectedCode, projectRoot, inputImages,
+                inputAttachments, targetSessionId, isAutoTrigger, persistUserMessage,
+                skipTitleUpdate, notificationSeqs
+            )
+        }
+    }
+
+    private fun executeAgentRequestStreamLocked(
         request: String,
         modelRequest: String = request,
         currentFile: String? = null,

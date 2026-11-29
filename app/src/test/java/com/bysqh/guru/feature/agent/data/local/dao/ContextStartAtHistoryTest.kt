@@ -106,6 +106,23 @@ class ContextStartAtHistoryTest {
     }
 
     @Test
+    fun contextStartAtIsAfterMonotonicSessionTimestampAndKeepsNextMessage() = runTest {
+        val futureTimestamp = System.currentTimeMillis() + 10_000L
+        dao.insert(message("old-future", futureTimestamp))
+        val persistence = MessagePersistenceUseCase(dao, db.chatSessionDao(), db)
+
+        val contextStartAt = persistence.nextContextStartAt(SESSION)
+        assertTrue(contextStartAt > futureTimestamp)
+        db.chatSessionDao().updateContextStartAt(SESSION, contextStartAt)
+
+        val nextTimestamp = persistence.nextTimestamp()
+        assertTrue(nextTimestamp >= contextStartAt)
+        dao.insert(message("new", nextTimestamp))
+        val ids = persistence.buildHistory(SESSION, "pending").map { it.id }
+        assertEquals(listOf("new"), ids)
+    }
+
+    @Test
     fun contextStartAtCombinesWithContextExcluded() = runTest {
         dao.insertAll(
             listOf(

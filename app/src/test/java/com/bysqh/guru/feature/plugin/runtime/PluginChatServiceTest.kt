@@ -10,12 +10,13 @@ import com.bysqh.guru.feature.agent.domain.model.AgentMode
 import com.bysqh.guru.feature.agent.domain.session.AgentChatRequest
 import com.bysqh.guru.feature.agent.domain.session.AgentChatRequestBus
 import com.bysqh.guru.feature.agent.domain.session.AgentRunStateStore
+import com.bysqh.guru.feature.agent.domain.session.MessagePersistenceUseCase
 import com.bysqh.guru.feature.agent.domain.session.SessionUseCase
 import com.bysqh.guru.feature.agent.domain.tool.PendingToolPermission
 import com.bysqh.guru.feature.agent.domain.tool.ToolPermissionManager
 import com.bysqh.guru.feature.agent.domain.tool.mode.PlanApprovalManager
 import com.bysqh.guru.feature.agent.domain.tool.question.AskUserQuestionManager
-import com.bysqh.guru.feature.agent.domain.workflow.AgentWorkflow
+import com.bysqh.guru.feature.agent.presentation.run.AgentRunManager
 import com.bysqh.guru.feature.plugin.domain.InstalledPlugin
 import com.bysqh.guru.feature.plugin.domain.PluginHostException
 import com.bysqh.guru.feature.plugin.domain.PluginManager
@@ -84,12 +85,13 @@ class PluginChatServiceTest {
         bus: AgentChatRequestBus = AgentChatRequestBus(),
         sessionDao: ChatSessionDao = mockk(relaxed = true),
         messageDao: AgentMessageDao = mockk(relaxed = true),
+        messagePersistenceUseCase: MessagePersistenceUseCase = mockk(relaxed = true),
         sessionUseCase: SessionUseCase = mockk(relaxed = true),
         runStateStore: AgentRunStateStore = AgentRunStateStore(),
         toolPermissionManager: ToolPermissionManager = mockk(relaxed = true),
         askUserQuestionManager: AskUserQuestionManager = mockk(relaxed = true),
         planApprovalManager: PlanApprovalManager = mockk(relaxed = true),
-        workflow: AgentWorkflow = mockk(relaxed = true),
+        runManager: AgentRunManager = mockk(relaxed = true),
         workspace: String? = workspacePath
     ): PluginChatService {
         val pluginManager = mockk<PluginManager>(relaxed = true)
@@ -118,6 +120,7 @@ class PluginChatServiceTest {
             sessionUseCase = sessionUseCase,
             chatSessionDao = sessionDao,
             agentMessageDao = messageDao,
+            messagePersistenceUseCase = messagePersistenceUseCase,
             defaultModelSettingsRepository = defaultModel,
             modelReasoningEffortRepository = reasoning,
             requestBus = bus,
@@ -125,7 +128,7 @@ class PluginChatServiceTest {
             toolPermissionManager = toolPermissionManager,
             askUserQuestionManager = askUserQuestionManager,
             planApprovalManager = planApprovalManager,
-            agentWorkflowProvider = javax.inject.Provider { workflow }
+            agentRunManagerProvider = javax.inject.Provider { runManager }
         )
     }
 
@@ -359,8 +362,10 @@ class PluginChatServiceTest {
     fun resetSessionContext_setsStartAtAndIsExposedOnSession() = runTest {
         val sessionUseCase = mockk<SessionUseCase>(relaxed = true)
         coEvery { sessionUseCase.getSessionById("session-1") } returns session()
+        val messagePersistence = mockk<MessagePersistenceUseCase>(relaxed = true)
+        coEvery { messagePersistence.nextContextStartAt("session-1") } coAnswers { System.currentTimeMillis() + 10L }
         coEvery { sessionUseCase.updateContextStartAt(any(), any()) } just Runs
-        val service = service(sessionUseCase = sessionUseCase)
+        val service = service(sessionUseCase = sessionUseCase, messagePersistenceUseCase = messagePersistence)
 
         val before = System.currentTimeMillis()
         val result = service.resetSessionContext(pluginId, buildJsonObject {
@@ -371,17 +376,17 @@ class PluginChatServiceTest {
         assertEquals("session-1", result["sessionId"]!!.jsonPrimitive.content)
         val startAt = result["contextStartAt"]!!.jsonPrimitive.content.toLong()
         assertTrue(startAt > before)
+        coVerify { messagePersistence.nextContextStartAt("session-1") }
         coVerify { sessionUseCase.updateContextStartAt("session-1", startAt) }
     }
 
     @Test
-    fun compactSessionContext_rejectsWhileSessionIsRunning() = runTest {
-        val runStore = AgentRunStateStore()
-        runStore.started("session-1")
+    fun compactSessionContext_returnsBusyWhenRunManagerCannotClaimSession() = runTest {
         val sessionUseCase = mockk<SessionUseCase>(relaxed = true)
         coEvery { sessionUseCase.getSessionById("session-1") } returns session()
-        val workflow = mockk<AgentWorkflow>(relaxed = true)
-        val service = service(sessionUseCase = sessionUseCase, runStateStore = runStore, workflow = workflow)
+        val runManager = mockk<AgentRunManager>(relaxed = true)
+        coEvery { runManager.compactSessionAndAwait("session-1") } returns null
+        val service = service(sessionUseCase = sessionUseCase, runManager = runManager)
 
         val error = runCatching {
             service.compactSessionContext(pluginId, buildJsonObject { put("sessionId", "session-1") })
@@ -389,16 +394,16 @@ class PluginChatServiceTest {
 
         assertTrue(error is PluginHostException)
         assertEquals("SESSION_BUSY", (error as PluginHostException).code)
-        coVerify(exactly = 0) { workflow.compactSession(any<String>(), any()) }
+        coVerify(exactly = 1) { runManager.compactSessionAndAwait("session-1") }
     }
 
     @Test
-    fun compactSessionContext_returnsCompactedFlagFromWorkflow() = runTest {
+    fun compactSessionContext_returnsCompactedFlagFromRunManager() = runTest {
         val sessionUseCase = mockk<SessionUseCase>(relaxed = true)
         coEvery { sessionUseCase.getSessionById("session-1") } returns session()
-        val workflow = mockk<AgentWorkflow>(relaxed = true)
-        coEvery { workflow.compactSession("session-1", any()) } returns true
-        val service = service(sessionUseCase = sessionUseCase, workflow = workflow)
+        val runManager = mockk<AgentRunManager>(relaxed = true)
+        coEvery { runManager.compactSessionAndAwait("session-1") } returns true
+        val service = service(sessionUseCase = sessionUseCase, runManager = runManager)
 
         val result = service.compactSessionContext(pluginId, buildJsonObject {
             put("sessionId", "session-1")

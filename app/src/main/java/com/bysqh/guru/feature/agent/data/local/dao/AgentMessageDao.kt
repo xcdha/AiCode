@@ -34,6 +34,9 @@ interface AgentMessageDao {
     @Query("SELECT * FROM agent_messages WHERE sessionId = :sessionId ORDER BY timestamp ASC")
     suspend fun getMessagesBySessionOnce(sessionId: String): List<AgentMessageEntity>
 
+    @Query("SELECT MAX(timestamp) FROM agent_messages WHERE sessionId = :sessionId")
+    suspend fun getLatestTimestampBySession(sessionId: String): Long?
+
     /**
      * 按时间倒序读取一页消息，供插件只读会话内容。
      * [before] / [after] 为空表示不设该边界；返回按 timestamp 倒序，调用方需要时可再反转。

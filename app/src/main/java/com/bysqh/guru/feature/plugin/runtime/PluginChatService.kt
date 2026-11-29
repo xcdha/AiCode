@@ -13,6 +13,7 @@ import com.bysqh.guru.feature.agent.domain.session.AgentChatRequest
 import com.bysqh.guru.feature.agent.domain.session.AgentChatRequestBus
 import com.bysqh.guru.feature.agent.domain.session.AgentRunSnapshot
 import com.bysqh.guru.feature.agent.domain.session.AgentRunStateStore
+import com.bysqh.guru.feature.agent.domain.session.MessagePersistenceUseCase
 import com.bysqh.guru.feature.agent.domain.session.SessionUseCase
 import com.bysqh.guru.feature.agent.domain.tool.PendingToolPermission
 import com.bysqh.guru.feature.agent.domain.tool.ToolCall
@@ -24,7 +25,7 @@ import com.bysqh.guru.feature.agent.domain.tool.question.AskUserQuestionManager
 import com.bysqh.guru.feature.agent.domain.tool.question.PendingUserQuestion
 import com.bysqh.guru.feature.agent.domain.tool.question.SingleAnswer
 import com.bysqh.guru.feature.agent.domain.tool.question.UserQuestionAnswer
-import com.bysqh.guru.feature.agent.domain.workflow.AgentWorkflow
+import com.bysqh.guru.feature.agent.presentation.run.AgentRunManager
 import com.bysqh.guru.feature.agent.presentation.AgentAttachment
 import com.bysqh.guru.feature.plugin.domain.PluginHostException
 import com.bysqh.guru.feature.plugin.domain.PluginHostPaths
@@ -64,6 +65,7 @@ class PluginChatService @Inject constructor(
     private val sessionUseCase: SessionUseCase,
     private val chatSessionDao: ChatSessionDao,
     private val agentMessageDao: AgentMessageDao,
+    private val messagePersistenceUseCase: MessagePersistenceUseCase,
     private val defaultModelSettingsRepository: DefaultModelSettingsRepository,
     private val modelReasoningEffortRepository: ModelReasoningEffortRepository,
     private val requestBus: AgentChatRequestBus,
@@ -71,7 +73,7 @@ class PluginChatService @Inject constructor(
     private val toolPermissionManager: ToolPermissionManager,
     private val askUserQuestionManager: AskUserQuestionManager,
     private val planApprovalManager: PlanApprovalManager,
-    private val agentWorkflowProvider: Provider<AgentWorkflow>
+    private val agentRunManagerProvider: Provider<AgentRunManager>
 ) {
 
     suspend fun listSessions(pluginId: String, params: JsonObject): JsonElement {
@@ -278,8 +280,7 @@ class PluginChatService @Inject constructor(
         val workspace = requireWorkspace()
         val sessionId = PluginHostPaths.requireString(params, "sessionId").trim()
         val session = requireSession(sessionId, workspace)
-        // 起点取当前时间 + 1：同毫秒内刚发出的消息不会被起点过滤遗漏
-        val startAt = System.currentTimeMillis() + 1
+        val startAt = messagePersistenceUseCase.nextContextStartAt(session.id)
         sessionUseCase.updateContextStartAt(session.id, startAt)
         return buildJsonObject {
             put("ok", true)
@@ -297,11 +298,8 @@ class PluginChatService @Inject constructor(
         val workspace = requireWorkspace()
         val sessionId = PluginHostPaths.requireString(params, "sessionId").trim()
         val session = requireSession(sessionId, workspace)
-        // 运行中压缩会与正在进行的请求抢状态，直接拒绝并让调用方稍后重试
-        if (runStateStore.snapshot(session.id)?.running == true) {
-            throw PluginHostException("SESSION_BUSY", "session is running; retry after it finishes")
-        }
-        val compacted = agentWorkflowProvider.get().compactSession(session.id)
+        val compacted = agentRunManagerProvider.get().compactSessionAndAwait(session.id)
+            ?: throw PluginHostException("SESSION_BUSY", "session is running; retry after it finishes")
         return buildJsonObject {
             put("ok", compacted)
             put("sessionId", session.id)

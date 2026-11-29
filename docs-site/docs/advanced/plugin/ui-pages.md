@@ -162,7 +162,7 @@ const file = await guru.fs.read(ctx.workspace + '/README.md', {contextKey: ctx.c
 | `guru.chat.openSession(sessionId)` | 把聊天页切换到该会话 |
 | `guru.chat.getSession(sessionId)` | 返回单个会话；`session.contextStartAt` 为毫秒时间戳，`0` 表示从未重置上下文 |
 | `guru.chat.renameSession(sessionId, title)` | 重命名；标题最多 100 字 |
-| `guru.chat.resetSessionContext(sessionId)` | 把发给模型的上下文起点设为当前时间；返回 `{ok, sessionId, contextStartAt}`，旧消息保留在历史列表和数据库 |
+| `guru.chat.resetSessionContext(sessionId)` | 把发给模型的上下文起点设为晚于该会话已存历史的下一单调时间戳；返回 `{ok, sessionId, contextStartAt}`，旧消息仍保留在历史列表和数据库 |
 | `guru.chat.compactSessionContext(sessionId)` | 生成摘要并标记旧消息已压缩；返回 `{ok, sessionId, compacted}`，运行中的会话返回 `SESSION_BUSY` |
 | `guru.chat.pinSession(sessionId, pinned)` | 置顶/取消置顶 |
 | `guru.chat.deleteSession(sessionId)` | 返回 `{sessionId, accepted}`，表示删除请求已入队；由聊天页取消在途任务并删除会话及消息 |

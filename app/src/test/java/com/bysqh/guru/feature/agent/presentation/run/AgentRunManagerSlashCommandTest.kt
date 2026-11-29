@@ -53,10 +53,13 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -337,6 +340,71 @@ class AgentRunManagerSlashCommandTest {
         coVerify(timeout = 2000) {
             messagePersistenceUseCase.persist(sessionId, MessageRole.USER, "/compress", id = any())
             agentWorkflow.compactSession(any<com.bysqh.guru.feature.agent.domain.model.AgentContext>(), any<suspend (com.bysqh.guru.feature.agent.domain.workflow.AgentEvent) -> Unit>())
+        }
+    }
+
+    @Test
+    fun pluginCompactionClaimsSessionAndRoutesByWorkflowId() = runBlocking {
+        val pluginWorkflow = mockk<AgentWorkflow>(relaxed = true)
+        val pluginWorkflowId = "plugin-a:custom-workflow"
+        workflowRegistry.syncPluginWorkflows(
+            "plugin-a",
+            listOf(WorkflowDescriptor(pluginWorkflowId, "自定义工作流") to pluginWorkflow)
+        )
+        coEvery { sessionUseCase.getSessionById(sessionId) } returns ChatSessionEntity(
+            id = sessionId,
+            title = "测试会话",
+            workspacePath = workspace,
+            createdAt = 1L,
+            updatedAt = 1L,
+            providerId = "p1",
+            model = "m1",
+            mode = AgentMode.BUILD.name,
+            workflowId = pluginWorkflowId
+        )
+        val gate = CompletableDeferred<Unit>()
+        coEvery {
+            pluginWorkflow.compactSession(
+                any<com.bysqh.guru.feature.agent.domain.model.AgentContext>(),
+                any<suspend (com.bysqh.guru.feature.agent.domain.workflow.AgentEvent) -> Unit>()
+            )
+        } coAnswers {
+            gate.await()
+            true
+        }
+        every { pluginWorkflow.executeEvents(any(), any(), any()) } returns emptyFlow()
+
+        val first = async { manager.compactSessionAndAwait(sessionId) }
+        coVerify(timeout = 2000) {
+            pluginWorkflow.compactSession(
+                any<com.bysqh.guru.feature.agent.domain.model.AgentContext>(),
+                any<suspend (com.bysqh.guru.feature.agent.domain.workflow.AgentEvent) -> Unit>()
+            )
+        }
+        assertTrue(sessionId in manager.runningCommandSessions.value)
+        assertNull(manager.compactSessionAndAwait(sessionId))
+        manager.enqueueAgentRequest("queued during plugin compaction", targetSessionId = sessionId)
+        coVerify(exactly = 0) {
+            pluginWorkflow.executeEvents("queued during plugin compaction", any(), any())
+        }
+
+        gate.complete(Unit)
+        assertTrue(first.await() == true)
+        coVerify(timeout = 2000) {
+            pluginWorkflow.executeEvents("queued during plugin compaction", any(), any())
+        }
+        assertFalse(sessionId in manager.runningCommandSessions.value)
+        coVerify(exactly = 1) {
+            pluginWorkflow.compactSession(
+                any<com.bysqh.guru.feature.agent.domain.model.AgentContext>(),
+                any<suspend (com.bysqh.guru.feature.agent.domain.workflow.AgentEvent) -> Unit>()
+            )
+        }
+        coVerify(exactly = 0) {
+            agentWorkflow.compactSession(
+                any<com.bysqh.guru.feature.agent.domain.model.AgentContext>(),
+                any<suspend (com.bysqh.guru.feature.agent.domain.workflow.AgentEvent) -> Unit>()
+            )
         }
     }
 

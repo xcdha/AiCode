@@ -78,13 +78,18 @@ class MessagePersistenceUseCase @Inject constructor(
     @Volatile
     private var lastTimestamp = 0L
 
+    fun nextTimestamp(): Long = nextTimestampAfter(0L)
+
     @Synchronized
-    fun nextTimestamp(): Long {
+    fun nextTimestampAfter(floor: Long): Long {
         val now = System.currentTimeMillis()
-        val ts = if (now > lastTimestamp) now else lastTimestamp + 1
+        val ts = maxOf(now, lastTimestamp + 1, floor + 1)
         lastTimestamp = ts
         return ts
     }
+
+    suspend fun nextContextStartAt(sessionId: String): Long =
+        nextTimestampAfter(agentMessageDao.getLatestTimestampBySession(sessionId) ?: 0L)
 
     suspend fun persist(
         sessionId: String,
