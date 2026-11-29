@@ -454,11 +454,7 @@ object PluginContentLoader {
     }
 
     private fun namespacedMcpName(pluginId: String, localId: String, serverName: String): String =
-        "plugin__${sanitizeMcpPart(pluginId)}__${sanitizeMcpPart(localId)}__${sanitizeMcpPart(serverName)}"
-
-    private fun sanitizeMcpPart(value: String): String = value.map { c ->
-        if (c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_' || c == '-') c else '_'
-    }.joinToString("").ifBlank { "server" }
+        PluginIdentity.mcpServerName(pluginId, localId, serverName)
 
     private fun loadRuntime(
         dir: File,

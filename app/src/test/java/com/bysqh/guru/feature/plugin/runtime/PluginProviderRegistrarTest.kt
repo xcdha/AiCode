@@ -163,5 +163,9 @@ class PluginProviderRegistrarTest {
         assertNull(PluginProviderIds.pluginIdOf("demo.provider:echo"))
         assertNull(PluginProviderIds.pluginIdOf("plugin:demo.provider"))
         assertNull(PluginProviderIds.localIdOf("plugin:demo.provider:"))
+        val chinese = PluginProviderIds.idOf("中文.示例插件", "echo")
+        assertEquals("plugin:中文.示例插件:echo", chinese)
+        assertEquals("中文.示例插件", PluginProviderIds.pluginIdOf(chinese))
+        assertEquals("echo", PluginProviderIds.localIdOf(chinese))
     }
 }

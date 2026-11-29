@@ -9,8 +9,8 @@ import com.bysqh.guru.feature.agent.domain.tool.ToolCapability
 import com.bysqh.guru.feature.agent.domain.tool.ToolParameter
 import com.bysqh.guru.feature.agent.domain.tool.ToolPermissionPolicy
 import com.bysqh.guru.feature.agent.domain.tool.ToolResult
+import com.bysqh.guru.feature.plugin.domain.PluginIdentity
 import com.bysqh.guru.feature.plugin.domain.PluginTool
-import java.security.MessageDigest
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
@@ -125,19 +125,7 @@ class PluginToolAdapter(
     private companion object {
         const val TAG = "PluginTool"
 
-        fun buildNamespacedName(pluginId: String, localId: String): String {
-            val raw = "plugin__${sanitize(pluginId)}__${sanitize(localId)}"
-            if (raw.length <= 64) return raw
-            val suffix = "__${sha1(raw).take(8)}"
-            return raw.take(64 - suffix.length).trimEnd('_', '-') + suffix
-        }
-
-        fun sanitize(value: String): String = value.map { c ->
-            if (c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_' || c == '-') c else '_'
-        }.joinToString("")
-
-        fun sha1(value: String): String =
-            MessageDigest.getInstance("SHA-1").digest(value.toByteArray(Charsets.UTF_8))
-                .joinToString("") { "%02x".format(it) }
+        fun buildNamespacedName(pluginId: String, localId: String): String =
+            PluginIdentity.agentToolName(pluginId, localId)
     }
 }

@@ -2,6 +2,18 @@
   "validManifests": [
     {
       "manifestVersion": 1,
+      "id": "中文.示例插件",
+      "name": { "default": "Chinese Example", "zh-CN": "中文示例" },
+      "version": "1.0.0",
+      "publisher": "中文",
+      "repository": "https://example.com/chinese/example",
+      "description": "Chinese identity",
+      "license": "MIT",
+      "engines": { "pluginApi": "^1.0.0" },
+      "contributes": { "skills": [{ "id": "notes", "file": "skills/notes/SKILL.md" }] }
+    },
+    {
+      "manifestVersion": 1,
       "id": "community.three-axis",
       "name": "Three Axis",
       "version": "1.0.0",
@@ -94,6 +106,18 @@
     }
   ],
   "invalidManifests": [
+    {
+      "manifestVersion": 1,
+      "id": "中文.示例插件",
+      "name": "Mismatched Publisher",
+      "version": "1.0.0",
+      "publisher": "作者",
+      "repository": "https://example.com/chinese/example",
+      "description": "Publisher must match the first id segment",
+      "license": "MIT",
+      "engines": { "pluginApi": "^1.0.0" },
+      "contributes": { "skills": [{ "id": "notes", "file": "skills/notes/SKILL.md" }] }
+    },
     {
       "manifestVersion": 1, "id": "community.old-backend-name", "name": "Old Backend Name", "version": "1.0.0", "publisher": "community", "repository": "https://example.com/community/demo-kit", "description": "Backend name instead of title", "license": "MIT", "engines": { "pluginApi": "^1.0.0" }, "runtime": { "type": "javascript", "entry": "dist/main.js" },
       "contributes": { "executionBackends": [{ "id": "remote", "name": "Remote", "handlers": { "fs": "backend.fs", "exec": "backend.exec" } }] }
