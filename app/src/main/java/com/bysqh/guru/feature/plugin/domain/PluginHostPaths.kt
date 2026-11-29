@@ -29,7 +29,8 @@ sealed interface PluginWatchTarget {
  * SSH 模式为远端服务器路径。唯一的虚拟根是 `data://`，指向插件自己的数据目录，
  * 与插件 ID、执行环境解耦；改写插件 ID 不需要改路径写法。
  *
- * `~` 展开到当前环境的 home，裸相对路径挂到工作区根。本地模式下真实路径经
+ * `~` 展开到当前环境的 home，裸相对路径挂到工作区根。为兼容未修改的上游插件，插件文件 API 中
+ * home 与工作区根下的 `.aicode` 路径会映射到对应 `.guru` 路径。本地模式下真实路径经
  * [com.bysqh.guru.feature.workspace.domain.WorkspacePathMapper] 映射，只会落到容器 rootfs、工作区与
  * `~/.guru`，宿主 App 的其它私有目录没有对应的容器路径，因此天然不可达。
  */
@@ -214,7 +215,23 @@ class PluginHostPaths(
             workspaceRoot().trimEnd('/') + "/" + expanded
         }
         if (absolute.length > MAX_PATH_LENGTH) throw PluginHostException("PATH_INVALID", "path too long")
-        return absolute
+        return mapLegacyAicodePath(absolute)
+    }
+
+    private fun mapLegacyAicodePath(path: String): String {
+        val home = homeResolver.home().trimEnd('/').ifEmpty { "/" }
+        val workspace = homeResolver.expandHome(workspaceRoot()).trimEnd('/').ifEmpty { "/" }
+        val legacyHome = home.trimEnd('/') + "/.aicode"
+        val legacyWorkspace = workspace.trimEnd('/') + "/.aicode"
+        val guruHome = homeResolver.guruRoot().trimEnd('/')
+        return when {
+            path == legacyHome -> guruHome
+            path.startsWith("$legacyHome/") -> guruHome + path.removePrefix(legacyHome)
+            path == legacyWorkspace -> workspace.trimEnd('/') + "/.guru"
+            path.startsWith("$legacyWorkspace/") ->
+                workspace.trimEnd('/') + "/.guru" + path.removePrefix(legacyWorkspace)
+            else -> path
+        }
     }
 
     /** `data://` 是插件自己的根，只允许其下的普通段，防止用 `..` 逃到数据目录之外。 */

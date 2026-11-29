@@ -87,6 +87,7 @@ class ContainerRuntimeTest {
         assertTrue(command.contains("-s"))
         assertFalse(pty.contains("-s"))
         assertTrue(command.any { it.endsWith(":/root/.guru") })
+        assertTrue(command.any { it.endsWith(":/root/.aicode") })
         assertFalse(command.contains("--link2symlink"))
     }
 
@@ -105,6 +106,8 @@ class ContainerRuntimeTest {
 
         val invocation = engine.buildProotInvocation("echo ok", projectPath = null)
         assertEquals(File(nativeDir, "libproot.so").absolutePath, invocation.executable)
+        assertTrue(invocation.argv.contains("${guruDir.absolutePath}:/root/.guru"))
+        assertTrue(invocation.argv.contains("${guruDir.absolutePath}:/root/.aicode"))
         assertTrue(invocation.argv.contains("--link2symlink"))
         assertTrue(invocation.env.containsKey("PROOT_LOADER"))
         assertFalse(invocation.argv.contains("--"))

@@ -817,6 +817,9 @@ class LinuxContainerEngine @Inject constructor(
         val guruDir = containerInstaller.guruDir.apply { mkdirs() }
         argv.add("-b")
         argv.add("${guruDir.absolutePath}:/root/.guru")
+        // 原版上游插件仍可能通过 HOME/.aicode 直接访问配置；两个容器路径共享同一持久化目录。
+        argv.add("-b")
+        argv.add("${guruDir.absolutePath}:/root/.aicode")
         for (b in profile.extraBindings) {
             argv.add("-b")
             argv.add(if (':' in b) b else "$b:$b")
@@ -871,6 +874,9 @@ class LinuxContainerEngine @Inject constructor(
         val guruDir = containerInstaller.guruDir.apply { mkdirs() }
         argv.add("-b")
         argv.add("${guruDir.absolutePath}:/root/.guru")
+        // 原版上游插件仍可能通过 HOME/.aicode 直接访问配置；两个容器路径共享同一持久化目录。
+        argv.add("-b")
+        argv.add("${guruDir.absolutePath}:/root/.aicode")
 
         // profile 的额外绑定与参数：内置与导入容器默认也在此注入（见 ContainerProfile.DEFAULT_PROOT_ARGS），
         // 与用户手动添加同一条路径，保证参数落在 argv 末尾。
