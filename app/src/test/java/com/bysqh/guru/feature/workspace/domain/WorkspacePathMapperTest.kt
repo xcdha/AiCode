@@ -96,6 +96,7 @@ class WorkspacePathMapperTest {
 
     @Test
     fun toHostFile_configRoot_tracksCustomContainerHome() {
+        val mapper = newMapper()
         val customHome = "/home/operator"
         val customGuru = customGuruDir
         every { containerInstaller.guruDir } returns File(customGuru)
@@ -111,8 +112,8 @@ class WorkspacePathMapperTest {
         }
         every { pathHomeResolver.guruRoot() } returns "$customHome/.guru"
 
-        assertEquals(File(customGuru, "mcp.json"), newMapper().toHostFile("$customHome/.guru/mcp.json"))
-        assertEquals("$customHome/.guru/mcp.json", newMapper().toContainerPath(File(customGuru, "mcp.json").path))
+        assertEquals(File(customGuru, "mcp.json"), mapper.toHostFile("$customHome/.guru/mcp.json"))
+        assertEquals("$customHome/.guru/mcp.json", mapper.toContainerPath(File(customGuru, "mcp.json").path))
     }
 
     @Test
