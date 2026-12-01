@@ -107,9 +107,10 @@ class PluginManagerTest {
         assertEquals(null, agent.filePath)
 
         assertTrue(manager.registryReadSucceeded.value)
-        assertEquals(PluginStatus.OK, plugin.status)
-        assertTrue(plugin.isActive)
-        assertTrue(plugin.record.enabled)
+        val enabledPlugin = manager.plugins.value.single()
+        assertEquals(PluginStatus.OK, enabledPlugin.status)
+        assertTrue(enabledPlugin.isActive)
+        assertTrue(enabledPlugin.record.enabled)
         assertTrue(manager.revision > before)
     }
 
