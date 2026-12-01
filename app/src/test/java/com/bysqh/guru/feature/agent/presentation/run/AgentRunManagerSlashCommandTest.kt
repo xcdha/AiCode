@@ -560,7 +560,7 @@ class AgentRunManagerSlashCommandTest {
         val maxRunning = AtomicInteger(0)
         val bothStarted = CountDownLatch(2)
         every { agentWorkflow.executeEvents(any(), any(), any()) } answers {
-            val sid = secondArg<com.bysqh.guru.feature.agent.domain.model.AgentContext>().sessionId
+            val sid = requireNotNull(secondArg<com.bysqh.guru.feature.agent.domain.model.AgentContext>().sessionId)
             flow {
                 val now = running.incrementAndGet()
                 maxRunning.updateAndGet { maxOf(it, now) }
