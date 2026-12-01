@@ -13,7 +13,6 @@ import com.bysqh.guru.feature.plugin.domain.PluginRuntime
 import com.bysqh.guru.feature.settings.data.repository.ContainerSettingsRepository
 import com.bysqh.guru.feature.plugin.overlay.PluginOverlayException
 import com.bysqh.guru.feature.plugin.overlay.PluginOverlayManager
-import com.bysqh.guru.feature.settings.data.repository.ExecutionMode
 import com.bysqh.guru.feature.settings.data.repository.ExecutionModeHolder
 import com.bysqh.guru.feature.workspace.data.repository.WorkspaceRepository
 import com.bysqh.guru.feature.workspace.domain.FileAccessProvider
@@ -30,7 +29,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -43,6 +41,13 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+
+/** 插件运行时容器的环境状态：未安装、已安装但未初始化、已就绪。 */
+enum class PluginRuntimeStatus {
+    NOT_INSTALLED,
+    NOT_INITIALIZED,
+    READY
+}
 
 /**
  * 插件运行时的宿主门面：按插件版本管理容器内进程，把工具/hook 调用转成 JSON-RPC。
@@ -460,13 +465,24 @@ class PluginRuntimeManager @Inject constructor(
         eventBus.publish(pluginId, params)
     }
 
-    /** 本地默认容器；SSH 模式下插件进程仍跑在手机端，与 MCP stdio 一致。 */
-    private suspend fun runtimeProfile(): ContainerProfile {
-        val id = containerSettingsRepository.defaultContainerIdFlow.first()
-        val profiles = containerSettingsRepository.customProfilesFlow.first()
-        return profiles.firstOrNull { it.id == id && it.mode == ExecutionMode.LOCAL_PROOT }
-            ?: ContainerProfile.BUILTIN_ALPINE
+    /**
+     * 当前插件运行时容器的环境状态。插件进程始终跑在本地容器，SSH 模式下也取默认本地容器，
+     * 因此这里按 [runtimeProfile] 判断，而不是跟随当前执行后端。
+     */
+    suspend fun runtimeStatus(): PluginRuntimeStatus {
+        val profile = runtimeProfile()
+        return when {
+            !installer.isInstalledFor(profile) -> PluginRuntimeStatus.NOT_INSTALLED
+            !engine.isProvisionedFor(profile) -> PluginRuntimeStatus.NOT_INITIALIZED
+            else -> PluginRuntimeStatus.READY
+        }
     }
+
+    /** 本地模式跟随当前选中的容器；SSH 等远程模式下插件进程仍跑在手机端的默认容器，与 MCP stdio 一致。 */
+    private suspend fun runtimeProfile(): ContainerProfile =
+        containerSettingsRepository.resolveRuntimeProfile(
+            executionModeHolder.currentBackend().capabilities.isRemoteEnvironment
+        )
 
     /** 宿主文件路径映射到容器内路径：插件目录由 `.guru` 绑定挂载到 `/root/.guru`。 */
     private fun containerDir(file: File): String = installer.containerPathFor(file)

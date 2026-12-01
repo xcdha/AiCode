@@ -53,11 +53,18 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -499,5 +506,160 @@ class AgentRunManagerSlashCommandTest {
                 any<suspend (com.bysqh.guru.feature.agent.domain.workflow.AgentEvent) -> Unit>()
             )
         }
+    }
+
+    @Test
+    fun concurrentEnqueue_neverRunsTwoTurnsOnOneSession() {
+        val gate = CompletableDeferred<Unit>()
+        val running = AtomicInteger(0)
+        val maxRunning = AtomicInteger(0)
+        val started = AtomicInteger(0)
+        every { agentWorkflow.executeEvents(any(), any(), any()) } answers {
+            flow {
+                started.incrementAndGet()
+                val now = running.incrementAndGet()
+                maxRunning.updateAndGet { maxOf(it, now) }
+                try {
+                    gate.await()
+                } finally {
+                    running.decrementAndGet()
+                }
+            }
+        }
+
+        val threads = 8
+        val ready = CountDownLatch(threads)
+        val go = CountDownLatch(1)
+        val workers = (1..threads).map { i ->
+            thread {
+                ready.countDown()
+                go.await()
+                manager.enqueueAgentRequest(
+                    request = "req-$i",
+                    projectRoot = workspace,
+                    targetSessionId = sessionId
+                )
+            }
+        }
+        ready.await()
+        go.countDown()
+        workers.forEach { it.join() }
+
+        coVerify(timeout = 2000) { agentWorkflow.executeEvents(any(), any(), any()) }
+        Thread.sleep(300)
+        assertEquals(1, started.get())
+        assertEquals(1, maxRunning.get())
+        assertEquals(threads - 1, manager.queuedRequests.value[sessionId].orEmpty().size)
+        gate.complete(Unit)
+    }
+
+    @Test
+    fun differentSessionsRunConcurrently() {
+        val gates = mapOf("session-1" to CompletableDeferred<Unit>(), "session-2" to CompletableDeferred<Unit>())
+        val running = AtomicInteger(0)
+        val maxRunning = AtomicInteger(0)
+        val bothStarted = CountDownLatch(2)
+        every { agentWorkflow.executeEvents(any(), any(), any()) } answers {
+            val sid = requireNotNull(secondArg<com.bysqh.guru.feature.agent.domain.model.AgentContext>().sessionId)
+            flow {
+                val now = running.incrementAndGet()
+                maxRunning.updateAndGet { maxOf(it, now) }
+                bothStarted.countDown()
+                try {
+                    gates.getValue(sid).await()
+                } finally {
+                    running.decrementAndGet()
+                }
+            }
+        }
+
+        manager.enqueueAgentRequest(request = "one", projectRoot = workspace, targetSessionId = "session-1")
+        manager.enqueueAgentRequest(request = "two", projectRoot = workspace, targetSessionId = "session-2")
+
+        coVerify(timeout = 2000) { agentWorkflow.executeEvents("one", any(), any()) }
+        coVerify(timeout = 2000) { agentWorkflow.executeEvents("two", any(), any()) }
+        assertTrue(bothStarted.await(2, TimeUnit.SECONDS))
+        assertEquals(2, maxRunning.get())
+        gates.values.forEach { it.complete(Unit) }
+    }
+
+    @Test
+    fun cancelledCommandOwnerCannotClearReplacementCommand() {
+        val firstGate = CompletableDeferred<Unit>()
+        val secondGate = CompletableDeferred<Unit>()
+        val compactions = AtomicInteger(0)
+        coEvery {
+            agentWorkflow.compactSession(
+                any<com.bysqh.guru.feature.agent.domain.model.AgentContext>(),
+                any<suspend (com.bysqh.guru.feature.agent.domain.workflow.AgentEvent) -> Unit>()
+            )
+        } coAnswers {
+            when (compactions.incrementAndGet()) {
+                1 -> withContext(NonCancellable) { firstGate.await() }
+                2 -> secondGate.await()
+                else -> error("unexpected compaction")
+            }
+            true
+        }
+
+        manager.enqueueAgentRequest(request = "/compress", projectRoot = workspace, targetSessionId = sessionId)
+        coVerify(timeout = 2000) { agentWorkflow.compactSession(any<com.bysqh.guru.feature.agent.domain.model.AgentContext>(), any<suspend (com.bysqh.guru.feature.agent.domain.workflow.AgentEvent) -> Unit>()) }
+        assertTrue(sessionId in manager.runningCommandSessions.value)
+
+        manager.suspendSessionForRewind(sessionId)
+        manager.enqueueAgentRequest(request = "/compress", projectRoot = workspace, targetSessionId = sessionId)
+        coVerify(timeout = 2000, exactly = 2) { agentWorkflow.compactSession(any<com.bysqh.guru.feature.agent.domain.model.AgentContext>(), any<suspend (com.bysqh.guru.feature.agent.domain.workflow.AgentEvent) -> Unit>()) }
+        Thread.sleep(150)
+        assertTrue(sessionId in manager.runningCommandSessions.value)
+
+        firstGate.complete(Unit)
+        Thread.sleep(150)
+        assertTrue(sessionId in manager.runningCommandSessions.value)
+        secondGate.complete(Unit)
+        Thread.sleep(150)
+        assertFalse(sessionId in manager.runningCommandSessions.value)
+    }
+
+    @Test
+    fun turnFinish_withPendingNotificationAndQueuedRequest_startsOnlyOneNextTurn() {
+        val notification = com.bysqh.guru.feature.agent.domain.notification.PendingNotification(
+            kind = com.bysqh.guru.feature.agent.domain.notification.AgentNotificationKind.BACKGROUND_TASK,
+            sourceId = "tab-1",
+            title = "bg",
+            outcome = com.bysqh.guru.feature.agent.domain.notification.NotificationOutcome.COMPLETED,
+            exitCode = 0,
+            seq = 1L
+        )
+        every { agentNotificationCenter.peek(sessionId) } returns listOf(notification)
+
+        val firstGate = CompletableDeferred<Unit>()
+        val secondGate = CompletableDeferred<Unit>()
+        val running = AtomicInteger(0)
+        val maxRunning = AtomicInteger(0)
+        val started = AtomicInteger(0)
+        every { agentWorkflow.executeEvents(any(), any(), any()) } answers {
+            val index = started.incrementAndGet()
+            flow {
+                val now = running.incrementAndGet()
+                maxRunning.updateAndGet { maxOf(it, now) }
+                try {
+                    (if (index == 1) firstGate else secondGate).await()
+                } finally {
+                    running.decrementAndGet()
+                }
+            }
+        }
+
+        manager.enqueueAgentRequest(request = "first", projectRoot = workspace, targetSessionId = sessionId)
+        coVerify(timeout = 2000) { agentWorkflow.executeEvents("first", any(), any()) }
+        manager.enqueueAgentRequest(request = "queued", projectRoot = workspace, targetSessionId = sessionId)
+
+        firstGate.complete(Unit)
+        coVerify(timeout = 2000) { agentWorkflow.executeEvents(any(), any(), any()) }
+        Thread.sleep(500)
+
+        assertEquals(2, started.get())
+        assertEquals(1, maxRunning.get())
+        secondGate.complete(Unit)
     }
 }

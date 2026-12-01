@@ -1,11 +1,14 @@
 package com.bysqh.guru.feature.plugin.presentation
 
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,9 +27,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,9 +54,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -63,21 +71,26 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bysqh.guru.R
+import com.bysqh.guru.core.theme.Radius
 import com.bysqh.guru.core.theme.Spacing
 import com.bysqh.guru.core.theme.semanticColors
 import com.bysqh.guru.core.ui.AdaptiveModalBottomSheet
 import com.bysqh.guru.core.ui.AppSwitch
 import com.bysqh.guru.core.ui.AppTextField
+import com.bysqh.guru.core.ui.ChevronRotationStyle
+import com.bysqh.guru.core.ui.ExpandableChevronIcon
 import com.bysqh.guru.core.ui.FloatingTabBar
 import com.bysqh.guru.core.ui.FloatingTabItem
 import com.bysqh.guru.core.ui.SegmentedTabs
 import com.bysqh.guru.feature.agent.domain.shizuku.ShizukuState
+import com.bysqh.guru.feature.plugin.data.SOURCE_DEVELOPMENT
 import com.bysqh.guru.feature.plugin.domain.InstalledPlugin
 import com.bysqh.guru.feature.plugin.domain.PluginContent
-import com.bysqh.guru.feature.plugin.domain.PluginIcon
+import com.bysqh.guru.feature.plugin.domain.PluginInstallOrigin
 import com.bysqh.guru.feature.plugin.domain.PluginMcpServer
 import com.bysqh.guru.feature.plugin.domain.PluginPage
 import com.bysqh.guru.feature.plugin.domain.PluginStatus
+import com.bysqh.guru.feature.plugin.runtime.PluginRuntimeStatus
 import com.bysqh.guru.feature.settings.presentation.component.LazyGroupItem
 import com.bysqh.guru.feature.settings.presentation.component.McpPill
 import com.bysqh.guru.feature.settings.presentation.component.ModelSearchField
@@ -92,6 +105,7 @@ import compose.icons.FeatherIcons
 import compose.icons.feathericons.Activity
 import compose.icons.feathericons.Book
 import compose.icons.feathericons.BookOpen
+import compose.icons.feathericons.ChevronDown
 import compose.icons.feathericons.ChevronRight
 import compose.icons.feathericons.Cloud
 import compose.icons.feathericons.Code
@@ -146,6 +160,7 @@ internal fun PluginsSection(
     refreshing: Boolean,
     devRefreshing: Boolean,
     onRefresh: () -> Unit,
+    onRefreshRuntimeStatus: () -> Unit,
     onRefreshDevProjects: () -> Unit,
     onOpenDevDetail: (PluginDevProject) -> Unit,
     onSetDevEnabled: (PluginDevProject, Boolean) -> Unit,
@@ -163,6 +178,16 @@ internal fun PluginsSection(
     val pageCount = if (devMode) 3 else 2
     val installedListState = rememberLazyListState()
     val devListState = rememberLazyListState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // 运行时状态取决于容器 rootfs 与初始化标记，从终端返回或切换回前台后需要重新检测。
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) onRefreshRuntimeStatus()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // 开发者侧载开关会改变 tab 数量；连同底栏一起重建，避免底栏内部缓存的 tab 位置残留。
@@ -196,6 +221,7 @@ internal fun PluginsSection(
                         refreshing = refreshing,
                         onRefresh = {
                             onRefresh()
+                            onRefreshRuntimeStatus()
                             storeViewModel.refresh()
                         },
                         onOpenDetail = onOpenDetail,
@@ -366,6 +392,168 @@ internal fun PluginSearchEmptyState() {
 }
 
 /**
+ * 插件页顶栏的运行时状态入口：胶囊显示当前容器状态，点开查看支持的运行时与状态说明。
+ * 插件进程跑在本地容器里，因此状态按运行容器的 rootfs 与初始化标记判定。
+ */
+@Composable
+internal fun PluginRuntimeStatusAction(status: PluginRuntimeStatus?, onRefresh: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val accent = pluginRuntimeStatusColor(status)
+
+    Box {
+        Row(
+            modifier = Modifier
+                .padding(end = Spacing.xs)
+                .clip(RoundedCornerShape(Radius.pill))
+                .background(accent.copy(alpha = 0.12f))
+                .clickable {
+                    onRefresh()
+                    expanded = true
+                }
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = FeatherIcons.Terminal,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(13.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = pluginRuntimeStatusLabel(status),
+                style = MaterialTheme.typography.labelMedium,
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 132.dp)
+            )
+            Spacer(modifier = Modifier.width(2.dp))
+            Icon(
+                imageVector = FeatherIcons.ChevronDown,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            PluginRuntimeStatusMenu(status)
+        }
+    }
+}
+
+@Composable
+private fun PluginRuntimeStatusMenu(status: PluginRuntimeStatus?) {
+    val accent = pluginRuntimeStatusColor(status)
+    Column(
+        modifier = Modifier
+            .width(244.dp)
+            .padding(vertical = Spacing.xs)
+    ) {
+        PluginRuntimeMenuLabel(stringResource(R.string.plugins_runtime_support_title))
+        PluginRuntimeSupportRow(FeatherIcons.Code, stringResource(R.string.plugins_runtime_support_node))
+        PluginRuntimeSupportRow(FeatherIcons.Terminal, stringResource(R.string.plugins_runtime_support_python))
+        SettingsDivider()
+        Spacer(modifier = Modifier.height(Spacing.xs))
+        PluginRuntimeMenuLabel(stringResource(R.string.plugins_runtime_current_title))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.md, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .background(accent, CircleShape)
+            )
+            Spacer(modifier = Modifier.width(Spacing.sm))
+            Text(
+                text = pluginRuntimeStatusLabel(status),
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = accent
+            )
+        }
+        Text(
+            text = pluginRuntimeStatusHint(status),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = Spacing.md)
+        )
+    }
+}
+
+@Composable
+private fun PluginRuntimeMenuLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.semanticColors.subtleText,
+        modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs)
+    )
+}
+
+@Composable
+private fun PluginRuntimeSupportRow(icon: ImageVector, name: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.md, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .background(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(Radius.sm)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(Spacing.sm))
+        Text(
+            text = name,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
+private fun pluginRuntimeStatusLabel(status: PluginRuntimeStatus?): String = when (status) {
+    PluginRuntimeStatus.READY -> stringResource(R.string.plugins_runtime_status_ready)
+    PluginRuntimeStatus.NOT_INITIALIZED -> stringResource(R.string.plugins_runtime_status_uninitialized)
+    PluginRuntimeStatus.NOT_INSTALLED -> stringResource(R.string.plugins_runtime_status_not_installed)
+    null -> stringResource(R.string.plugins_runtime_status_checking)
+}
+
+@Composable
+private fun pluginRuntimeStatusHint(status: PluginRuntimeStatus?): String = when (status) {
+    PluginRuntimeStatus.READY -> stringResource(R.string.plugins_runtime_hint_ready)
+    PluginRuntimeStatus.NOT_INITIALIZED -> stringResource(R.string.plugins_runtime_hint_uninitialized)
+    PluginRuntimeStatus.NOT_INSTALLED -> stringResource(R.string.plugins_runtime_hint_not_installed)
+    null -> stringResource(R.string.plugins_runtime_hint_checking)
+}
+
+@Composable
+private fun pluginRuntimeStatusColor(status: PluginRuntimeStatus?): Color = when (status) {
+    PluginRuntimeStatus.READY -> MaterialTheme.semanticColors.success
+    PluginRuntimeStatus.NOT_INITIALIZED -> MaterialTheme.semanticColors.warning
+    PluginRuntimeStatus.NOT_INSTALLED, null -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+/**
  * 单个插件列表行：名称独占一行；下一行是图标、版本/作者标签、启停开关与详情箭头，支持左滑卸载。
  */
 @Composable
@@ -389,18 +577,18 @@ private fun PluginRow(
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
+                .size(44.dp)
                 .background(
                     color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(Radius.mdLarge)
                 ),
             contentAlignment = Alignment.Center
         ) {
             PluginIconContent(
                 icon = plugin.content.icon,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                iconSize = 22.dp,
-                shape = RoundedCornerShape(8.dp)
+                iconSize = 24.dp,
+                shape = RoundedCornerShape(Radius.mdLarge)
             )
         }
 
@@ -434,31 +622,27 @@ private fun PluginRow(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                McpPill(
-                    text = "v$version",
-                    textColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    backgroundColor = MaterialTheme.colorScheme.secondaryContainer
+            Text(
+                text = listOfNotNull(publisher?.takeIf { it.isNotBlank() }, "v$version").joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            val description = plugin.manifest?.description?.resolve(languageTag)
+            if (!description.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.semanticColors.subtleText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
                 )
-                if (!publisher.isNullOrBlank()) {
-                    McpPill(
-                        text = publisher,
-                        textColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                        backgroundColor = MaterialTheme.colorScheme.tertiaryContainer
-                    )
-                }
-                if (update != null) {
-                    McpPill(
-                        text = stringResource(R.string.plugins_update_available),
-                        textColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        backgroundColor = MaterialTheme.colorScheme.primaryContainer
-                    )
-                }
             }
         }
 
@@ -593,39 +777,48 @@ private fun PluginNativeConfigContent(
     ) {
         Spacer(Modifier.height(Spacing.xs))
 
-        if (manifest != null) {
-            PluginHeaderCard(
-                name = plugin.displayName(languageTag),
-                description = manifest.description.resolve(languageTag),
-                icon = plugin.content.icon
-            )
-        }
+        PluginHeaderCard(
+            plugin = plugin,
+            languageTag = languageTag,
+            onToggleEnabled = onToggleEnabled
+        )
 
-        // 启停开关
-        SettingsGroup {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Spacing.lg, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.plugins_enable),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-                AppSwitch(
-                    checked = plugin.record.enabled && plugin.status == PluginStatus.OK,
-                    onCheckedChange = onToggleEnabled,
-                    enabled = plugin.status == PluginStatus.OK
-                )
-            }
-        }
-
-        if (plugin.content.shizuku != null || plugin.content.overlay != null || plugin.content.backup != null) {
+        if (plugin.content.shizuku != null || plugin.content.overlay != null ||
+            plugin.content.backup != null || plugin.content.modelAccess != null
+        ) {
             SettingsGroupHeader(text = stringResource(R.string.plugins_permissions_section))
             SettingsGroup {
+                plugin.content.modelAccess?.let { declaration ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.lg, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.plugins_model_access_section),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = listOf(
+                                    declaration.purpose,
+                                    stringResource(R.string.plugins_model_access_desc)
+                                ).filter { it.isNotBlank() }.joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                if (plugin.content.modelAccess != null && (plugin.content.shizuku != null ||
+                        plugin.content.overlay != null || plugin.content.backup != null)
+                ) {
+                    SettingsDivider()
+                }
+
                 plugin.content.shizuku?.let { declaration ->
                     Row(
                         modifier = Modifier
@@ -764,17 +957,25 @@ private fun PluginNativeConfigContent(
                 SettingsRow(
                     icon = FeatherIcons.Package,
                     title = stringResource(R.string.plugins_info_origin),
-                    trailing = { PluginInfoValue(stringResource(R.string.plugins_origin_local)) }
+                    trailing = { PluginInfoValue(pluginOriginText(plugin)) }
+                )
+                SettingsDivider()
+                SettingsRow(
+                    icon = FeatherIcons.Code,
+                    title = stringResource(R.string.plugins_info_plugin_api),
+                    trailing = { PluginInfoValue("v${manifest.pluginApi}") }
                 )
             }
+        }
 
-            SettingsGroupHeader(text = stringResource(R.string.plugins_section_contents))
+        val capabilityGroups = pluginCapabilityGroups(plugin.content, languageTag)
+        if (capabilityGroups.isNotEmpty()) {
+            SettingsGroupHeader(text = stringResource(R.string.plugins_section_capabilities))
             SettingsGroup {
-                PluginContentRows(
-                    content = plugin.content,
-                    languageTag = languageTag,
-                    active = plugin.isActive
-                )
+                capabilityGroups.forEachIndexed { index, group ->
+                    if (index > 0) SettingsDivider()
+                    CapabilityGroupRow(group = group, active = plugin.isActive)
+                }
             }
         }
 
@@ -828,56 +1029,268 @@ private fun PluginNativeConfigContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PluginHeaderCard(name: String, description: String, icon: PluginIcon?) {
+private fun PluginHeaderCard(
+    plugin: InstalledPlugin,
+    languageTag: String,
+    onToggleEnabled: (Boolean) -> Unit
+) {
+    val manifest = plugin.manifest
+    val groups = pluginCapabilityGroups(plugin.content, languageTag)
+    val (statusBackground, statusForeground) = when {
+        plugin.status != PluginStatus.OK ->
+            MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+        plugin.record.enabled ->
+            MaterialTheme.semanticColors.successContainer to MaterialTheme.semanticColors.onSuccessContainer
+        else ->
+            MaterialTheme.semanticColors.capsuleSurface to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val version = manifest?.version?.toString() ?: plugin.record.version
+
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(Radius.lg),
         color = MaterialTheme.semanticColors.cardSurface,
         shadowElevation = 0.dp
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(Spacing.lg),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .background(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(Radius.lg)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    PluginIconContent(
+                        icon = plugin.content.icon,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        iconSize = 30.dp,
+                        shape = RoundedCornerShape(Radius.lg)
+                    )
+                }
+                Spacer(modifier = Modifier.width(Spacing.lg))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = plugin.displayName(languageTag),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (plugin.isUnofficial()) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            McpPill(
+                                text = stringResource(R.string.plugins_store_badge_unofficial),
+                                textColor = UnofficialInstalledBadgeText,
+                                backgroundColor = UnofficialInstalledBadgeBackground
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(Spacing.xs))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        McpPill(
+                            text = pluginStatusText(plugin),
+                            textColor = statusForeground,
+                            backgroundColor = statusBackground
+                        )
+                        Text(
+                            text = listOfNotNull(
+                                manifest?.publisher?.takeIf { it.isNotBlank() },
+                                "v$version"
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+                    val description = manifest?.description?.resolve(languageTag)
+                    if (!description.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(Spacing.xs))
+                        Text(
+                            text = description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (groups.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(Spacing.xs))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            groups.take(4).forEach { group ->
+                                McpPill(
+                                    text = stringResource(
+                                        R.string.plugins_capability_pill,
+                                        group.title,
+                                        group.items.size
+                                    ),
+                                    textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    backgroundColor = MaterialTheme.semanticColors.capsuleSurface
+                                )
+                            }
+                            if (groups.size > 4) {
+                                McpPill(
+                                    text = stringResource(
+                                        R.string.plugins_capability_more,
+                                        groups.size - 4
+                                    ),
+                                    textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    backgroundColor = MaterialTheme.semanticColors.capsuleSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            SettingsDivider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.lg, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.plugins_enable),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.plugins_enable_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                AppSwitch(
+                    checked = plugin.record.enabled && plugin.status == PluginStatus.OK,
+                    onCheckedChange = onToggleEnabled,
+                    enabled = plugin.status == PluginStatus.OK
+                )
+            }
+        }
+    }
+}
+
+private val UnofficialInstalledBadgeBackground = Color(0xFFFFE082)
+private val UnofficialInstalledBadgeText = Color(0xFF5C4300)
+
+private fun InstalledPlugin.isUnofficial(): Boolean =
+    record.origin == PluginInstallOrigin.KIND_INDEX && !record.official
+
+@Composable
+private fun pluginStatusText(plugin: InstalledPlugin): String = when {
+    plugin.status == PluginStatus.MISSING || plugin.status == PluginStatus.CORRUPTED ->
+        stringResource(R.string.plugins_status_damaged)
+    plugin.status == PluginStatus.INVALID -> stringResource(R.string.plugins_status_incompatible)
+    plugin.record.enabled -> stringResource(R.string.plugins_status_active)
+    else -> stringResource(R.string.plugins_status_disabled)
+}
+
+@Composable
+private fun pluginOriginText(plugin: InstalledPlugin): String {
+    val record = plugin.record
+    return when {
+        record.origin == PluginInstallOrigin.KIND_INDEX -> {
+            val source = record.sourceName?.takeIf { it.isNotBlank() }
+                ?: stringResource(R.string.plugins_tab_store)
+            if (record.official) {
+                stringResource(R.string.plugins_origin_index_official, source)
+            } else {
+                stringResource(R.string.plugins_origin_index_community, source)
+            }
+        }
+        record.sourceKind == SOURCE_DEVELOPMENT -> stringResource(R.string.plugins_origin_dev)
+        else -> stringResource(R.string.plugins_origin_local)
+    }
+}
+
+@Composable
+private fun CapabilityGroupRow(group: PluginCapabilityGroup, active: Boolean) {
+    var expanded by rememberSaveable(group.category.name) { mutableStateOf(false) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (active) 1f else 0.5f)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(Spacing.lg),
+                .clickable { expanded = !expanded }
+                .padding(horizontal = Spacing.lg, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(32.dp)
                     .background(
                         color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(8.dp)
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                PluginIconContent(
-                    icon = icon,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    iconSize = 26.dp,
-                    shape = RoundedCornerShape(12.dp)
+                Icon(
+                    imageVector = group.icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(17.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(Spacing.lg))
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.Center
-            ) {
+            Spacer(modifier = Modifier.width(Spacing.md))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = name,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    text = group.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = pluralStringResource(
+                        R.plurals.plugins_capability_count,
+                        group.items.size,
+                        group.items.size,
+                        group.description
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (description.isNotBlank()) {
-                    Text(
-                        text = description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
+            }
+            ExpandableChevronIcon(
+                expanded = expanded,
+                style = ChevronRotationStyle.RIGHT_DOWN,
+                size = 16.dp,
+                tint = MaterialTheme.semanticColors.subtleText
+            )
+        }
+        AnimatedVisibility(visible = expanded) {
+            Column {
+                group.items.forEach { item ->
+                    ContentRow(
+                        icon = item.icon,
+                        title = item.title,
+                        description = item.description,
+                        active = active,
+                        modifier = Modifier.padding(start = 44.dp)
                     )
                 }
             }
@@ -897,47 +1310,134 @@ private fun PluginInfoValue(text: String) {
     )
 }
 
+internal enum class PluginContentCategory(val titleRes: Int, val descriptionRes: Int) {
+    SKILLS(R.string.plugins_capability_skills, R.string.plugins_capability_skills_desc),
+    AGENTS(R.string.plugins_capability_agents, R.string.plugins_capability_agents_desc),
+    WORKSPACE_TOOLS(
+        R.string.plugins_capability_workspace_tools,
+        R.string.plugins_capability_workspace_tools_desc
+    ),
+    UI_ENTRIES(R.string.plugins_capability_ui_entries, R.string.plugins_capability_ui_entries_desc),
+    TOOLS(R.string.plugins_capability_tools, R.string.plugins_capability_tools_desc),
+    HOOKS(R.string.plugins_capability_hooks, R.string.plugins_capability_hooks_desc),
+    MCP(R.string.plugins_capability_mcp, R.string.plugins_capability_mcp_desc),
+    PROVIDERS(R.string.plugins_capability_providers, R.string.plugins_capability_providers_desc),
+    BACKENDS(R.string.plugins_capability_backends, R.string.plugins_capability_backends_desc),
+    WORKFLOWS(R.string.plugins_capability_workflows, R.string.plugins_capability_workflows_desc),
+    SESSIONS(R.string.plugins_capability_sessions, R.string.plugins_capability_sessions_desc),
+    MODEL_ACCESS(
+        R.string.plugins_capability_model_access,
+        R.string.plugins_capability_model_access_desc
+    ),
+    SHIZUKU(R.string.plugins_capability_shizuku, R.string.plugins_capability_shizuku_desc),
+    OVERLAY(R.string.plugins_capability_overlay, R.string.plugins_capability_overlay_desc)
+}
+
 internal data class PluginContentItem(
     val icon: ImageVector,
     val title: String,
-    val description: String
+    val description: String,
+    val category: PluginContentCategory
 )
 
-/** 插件贡献逐项：(图标, 标题, 描述)。详情页与安装预览共用同一套条目。 */
+internal data class PluginCapabilityGroup(
+    val category: PluginContentCategory,
+    val icon: ImageVector,
+    val title: String,
+    val description: String,
+    val items: List<PluginContentItem>
+)
+
+/** 插件能力按类别聚合；模型调用、Shizuku 与悬浮窗属于权限，不重复列在能力组里。 */
+@Composable
+internal fun pluginCapabilityGroups(content: PluginContent, languageTag: String): List<PluginCapabilityGroup> {
+    val permissionCategories = setOf(
+        PluginContentCategory.MODEL_ACCESS,
+        PluginContentCategory.SHIZUKU,
+        PluginContentCategory.OVERLAY
+    )
+    return pluginContentItems(content, languageTag)
+        .filterNot { it.category in permissionCategories }
+        .groupBy { it.category }
+        .map { (category, items) ->
+            PluginCapabilityGroup(
+                category = category,
+                icon = items.first().icon,
+                title = stringResource(category.titleRes),
+                description = stringResource(category.descriptionRes),
+                items = items
+            )
+        }
+        .sortedBy { it.category.ordinal }
+}
+
+/** 插件贡献逐项：(图标, 标题, 描述, 类别)。详情页与安装预览共用同一套条目。 */
 @Composable
 internal fun pluginContentItems(content: PluginContent, languageTag: String): List<PluginContentItem> {
     val items = mutableListOf<PluginContentItem>()
     content.skills.forEach { entry ->
-        items += PluginContentItem(FeatherIcons.BookOpen, entry.localId, entry.skill.description)
+        items += PluginContentItem(
+            FeatherIcons.BookOpen,
+            entry.localId,
+            entry.skill.description,
+            PluginContentCategory.SKILLS
+        )
     }
     content.agents.forEach { entry ->
-        items += PluginContentItem(FeatherIcons.Users, entry.localId, entry.definition.description)
+        items += PluginContentItem(
+            FeatherIcons.Users,
+            entry.localId,
+            entry.definition.description,
+            PluginContentCategory.AGENTS
+        )
     }
     content.workspaceTools.forEach { entry ->
         items += PluginContentItem(
             FeatherIcons.Tool,
             entry.title.resolve(languageTag),
-            entry.description.resolve(languageTag)
+            entry.description.resolve(languageTag),
+            PluginContentCategory.WORKSPACE_TOOLS
         )
     }
     content.uiEntries.forEach { entry ->
-        items += PluginContentItem(FeatherIcons.Settings, entry.title.resolve(languageTag), entry.slot.orEmpty())
+        items += PluginContentItem(
+            FeatherIcons.Settings,
+            entry.title.resolve(languageTag),
+            entry.slot.orEmpty(),
+            PluginContentCategory.UI_ENTRIES
+        )
     }
     content.tools.forEach { entry ->
         items += PluginContentItem(
             FeatherIcons.Zap,
             entry.title.resolve(languageTag),
-            entry.description.resolve(languageTag)
+            entry.description.resolve(languageTag),
+            PluginContentCategory.TOOLS
         )
     }
     content.hooks.forEach { entry ->
-        items += PluginContentItem(FeatherIcons.Activity, entry.event, entry.handler)
+        items += PluginContentItem(
+            FeatherIcons.Activity,
+            entry.event,
+            entry.handler,
+            PluginContentCategory.HOOKS
+        )
     }
     content.mcp.forEach { entry ->
-        items += PluginContentItem(FeatherIcons.Server, entry.originalName, mcpDescription(entry))
+        items += PluginContentItem(
+            FeatherIcons.Server,
+            entry.originalName,
+            mcpDescription(entry),
+            PluginContentCategory.MCP
+        )
     }
     content.providers.forEach { entry ->
-        items += PluginContentItem(FeatherIcons.Cloud, entry.name.resolve(languageTag), entry.baseUrl)
+        items += PluginContentItem(
+            FeatherIcons.Cloud,
+            entry.name.resolve(languageTag),
+            entry.baseUrl,
+            PluginContentCategory.PROVIDERS
+        )
     }
     content.executionBackends.forEach { entry ->
         val desc = entry.description.resolve(languageTag).ifBlank {
@@ -950,7 +1450,8 @@ internal fun pluginContentItems(content: PluginContent, languageTag: String): Li
         items += PluginContentItem(
             FeatherIcons.Server,
             entry.name.resolve(languageTag),
-            desc
+            desc,
+            PluginContentCategory.BACKENDS
         )
     }
     content.workflows.forEach { entry ->
@@ -965,7 +1466,8 @@ internal fun pluginContentItems(content: PluginContent, languageTag: String): Li
         items += PluginContentItem(
             FeatherIcons.Cpu,
             entry.title.resolve(languageTag),
-            desc
+            desc,
+            PluginContentCategory.WORKFLOWS
         )
     }
     content.sessions.forEach { entry ->
@@ -981,28 +1483,32 @@ internal fun pluginContentItems(content: PluginContent, languageTag: String): Li
         items += PluginContentItem(
             FeatherIcons.MessageSquare,
             entry.title.resolve(languageTag),
-            desc
+            desc,
+            PluginContentCategory.SESSIONS
         )
     }
     content.modelAccess?.let { declaration ->
         items += PluginContentItem(
             FeatherIcons.Server,
             stringResource(R.string.plugins_model_access_section),
-            "${declaration.purpose} · ${stringResource(R.string.plugins_model_access_desc)}"
+            "${declaration.purpose} · ${stringResource(R.string.plugins_model_access_desc)}",
+            PluginContentCategory.MODEL_ACCESS
         )
     }
     content.shizuku?.let { declaration ->
         items += PluginContentItem(
             FeatherIcons.Terminal,
             stringResource(R.string.plugins_shizuku_section),
-            declaration.purpose
+            declaration.purpose,
+            PluginContentCategory.SHIZUKU
         )
     }
     content.overlay?.let { declaration ->
         items += PluginContentItem(
             FeatherIcons.Monitor,
             stringResource(R.string.plugins_overlay_section),
-            declaration.purpose
+            declaration.purpose,
+            PluginContentCategory.OVERLAY
         )
     }
     return items
@@ -1035,9 +1541,15 @@ internal fun PluginContentRows(content: PluginContent, languageTag: String, acti
 }
 
 @Composable
-internal fun ContentRow(icon: ImageVector, title: String, description: String, active: Boolean) {
+internal fun ContentRow(
+    icon: ImageVector,
+    title: String,
+    description: String,
+    active: Boolean,
+    modifier: Modifier = Modifier
+) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .alpha(if (active) 1f else 0.5f)
             .padding(horizontal = Spacing.lg, vertical = 10.dp),
