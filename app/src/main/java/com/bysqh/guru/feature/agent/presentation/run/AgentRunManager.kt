@@ -573,38 +573,19 @@ class AgentRunManager @Inject constructor(
         persistUserMessage: Boolean = true,
         targetSessionId: String? = null
     ) {
-        val sid = targetSessionId ?: return
-        synchronized(sessionExecutionLock) {
-            val isCurrentRunning = sessionJobs[sid]?.isActive == true || sid in _runningCommandSessions.value
-            if (isCurrentRunning) {
-                val req = QueuedRequest(
-                    id = UUID.randomUUID().toString(),
-                    request = request,
-                    modelRequest = modelRequest,
-                    currentFile = currentFile,
-                    selectedCode = selectedCode,
-                    projectRoot = projectRoot,
-                    inputImages = inputImages,
-                    inputAttachments = inputAttachments,
-                    isAutoTrigger = isAutoTrigger,
-                    persistUserMessage = persistUserMessage
-                )
-                _queuedRequests.update { all -> all + (sid to ((all[sid] ?: emptyList()) + req)) }
-            } else {
-                executeAgentRequestStream(
-                    request = request,
-                    modelRequest = modelRequest,
-                    currentFile = currentFile,
-                    selectedCode = selectedCode,
-                    projectRoot = projectRoot,
-                    inputImages = inputImages,
-                    inputAttachments = inputAttachments,
-                    targetSessionId = sid,
-                    isAutoTrigger = isAutoTrigger,
-                    persistUserMessage = persistUserMessage
-                )
-            }
-        }
+        if (targetSessionId == null) return
+        executeAgentRequestStream(
+            request = request,
+            modelRequest = modelRequest,
+            currentFile = currentFile,
+            selectedCode = selectedCode,
+            projectRoot = projectRoot,
+            inputImages = inputImages,
+            inputAttachments = inputAttachments,
+            isAutoTrigger = isAutoTrigger,
+            persistUserMessage = persistUserMessage,
+            targetSessionId = targetSessionId
+        )
     }
 
     fun removeQueuedRequest(sessionId: String, id: String) {
@@ -665,26 +646,28 @@ class AgentRunManager @Inject constructor(
     }
 
     private fun processNextInQueue(sessionId: String) {
-        if (sessionJobs[sessionId]?.isActive == true) return
-        val next = _queuedRequests.value[sessionId]?.firstOrNull() ?: return
-        _queuedRequests.update { all ->
-            val queue = all[sessionId] ?: return@update all
-            all + (sessionId to queue.drop(1))
+        synchronized(sessionExecutionLock) {
+            if (isSessionBusy(sessionId)) return
+            val next = _queuedRequests.value[sessionId]?.firstOrNull() ?: return
+            executeAgentRequestStreamLocked(
+                request = next.request,
+                modelRequest = next.modelRequest,
+                currentFile = next.currentFile,
+                selectedCode = next.selectedCode,
+                projectRoot = next.projectRoot,
+                inputImages = next.inputImages,
+                inputAttachments = next.inputAttachments,
+                targetSessionId = sessionId,
+                isAutoTrigger = next.isAutoTrigger,
+                persistUserMessage = next.persistUserMessage,
+                skipTitleUpdate = next.skipTitleUpdate,
+                notificationSeqs = next.notificationSeqs
+            )
+            _queuedRequests.update { all ->
+                val queue = all[sessionId] ?: return@update all
+                all + (sessionId to queue.filterNot { it.id == next.id })
+            }
         }
-        executeAgentRequestStream(
-            request = next.request,
-            modelRequest = next.modelRequest,
-            currentFile = next.currentFile,
-            selectedCode = next.selectedCode,
-            projectRoot = next.projectRoot,
-            inputImages = next.inputImages,
-            inputAttachments = next.inputAttachments,
-            targetSessionId = sessionId,
-            isAutoTrigger = next.isAutoTrigger,
-            persistUserMessage = next.persistUserMessage,
-            skipTitleUpdate = next.skipTitleUpdate,
-            notificationSeqs = next.notificationSeqs
-        )
     }
 
     /** 命令执行结束后的接续：清理命令占用并按需启动后续动作或消费队列。 */
@@ -693,15 +676,29 @@ class AgentRunManager @Inject constructor(
     }
 
     fun markCommandStarted(sessionId: String) {
-        streamingAssistantStore.setCommandRunning(sessionId, true)
+        synchronized(sessionExecutionLock) {
+            if (isSessionBusy(sessionId)) return
+            markCommandStartedLocked(sessionId)
+        }
+    }
+
+    private fun markCommandStartedLocked(sessionId: String) {
         _runningCommandSessions.update { it + sessionId }
+        streamingAssistantStore.setCommandRunning(sessionId, true)
     }
 
     private fun finishCommand(sessionId: String, cancelled: Boolean, followUp: (() -> Unit)?) {
+        synchronized(sessionExecutionLock) {
+            finishCommandLocked(sessionId, cancelled, followUp)
+        }
+    }
+
+    private fun finishCommandLocked(sessionId: String, cancelled: Boolean, followUp: (() -> Unit)?) {
         _runningCommandSessions.update { it - sessionId }
         streamingAssistantStore.setCommandRunning(sessionId, false)
-        if (cancelled) return
-        if (followUp != null) {
+        if (cancelled) {
+            processNextInQueue(sessionId)
+        } else if (followUp != null) {
             followUp()
         } else {
             flushPendingNotifications(sessionId)
@@ -709,29 +706,35 @@ class AgentRunManager @Inject constructor(
         }
     }
 
+    private fun isSessionBusy(sessionId: String): Boolean =
+        sessionJobs[sessionId]?.isActive == true || sessionId in _runningCommandSessions.value
+
     /** 回滚前停止会话任务并清空运行态（队列、运行中工具、流式内容、压缩与重试提示）。 */
     fun suspendSessionForRewind(sessionId: String) {
-        streamingAssistantStore.clearSession(sessionId)
-        _queuedRequests.update { it + (sessionId to emptyList()) }
-        agentNotificationCenter.clear(sessionId)
-        sessionJobs[sessionId]?.cancel()
-        sessionJobs.remove(sessionId)
-        commandJobs[sessionId]?.cancel()
-        commandJobs.remove(sessionId)
-        _runningCommandSessions.update { it - sessionId }
-        setAgentState(sessionId, AgentUIState.Idle)
-        _runningTools.update { it - sessionId }
-        setCompacting(sessionId, false)
-        _contextUsages.update { it - sessionId }
-        _compactionFailedSessions.update { it - sessionId }
-        setRetryState(sessionId, null)
+        synchronized(sessionExecutionLock) {
+            streamingAssistantStore.clearSession(sessionId)
+            _queuedRequests.update { it + (sessionId to emptyList()) }
+            agentNotificationCenter.clear(sessionId)
+            sessionJobs[sessionId]?.cancel()
+            sessionJobs.remove(sessionId)
+            commandJobs[sessionId]?.cancel()
+            commandJobs.remove(sessionId)
+            externalSessionIds.remove(sessionId)
+            _runningCommandSessions.update { it - sessionId }
+            setAgentState(sessionId, AgentUIState.Idle)
+            _runningTools.update { it - sessionId }
+            setCompacting(sessionId, false)
+            _contextUsages.update { it - sessionId }
+            _compactionFailedSessions.update { it - sessionId }
+            setRetryState(sessionId, null)
+        }
     }
 
     /** /compress：手动压缩当前会话上下文；结束后续跑队列。 */
     fun compactSession(sessionId: String) {
         synchronized(sessionExecutionLock) {
-            if (isSessionRunning(sessionId) || sessionId in _runningCommandSessions.value) return
-            markCommandStarted(sessionId)
+            if (isSessionBusy(sessionId)) return
+            markCommandStartedLocked(sessionId)
             val job = scope.launch(
                 context = BackendExecutionContext.bind(executionBackendRegistry.currentBackend()),
                 start = CoroutineStart.LAZY
@@ -743,10 +746,7 @@ class AgentRunManager @Inject constructor(
                     cancelled = true
                     throw e
                 } finally {
-                    if (commandJobs[sessionId] == coroutineContext[Job]) {
-                        commandJobs.remove(sessionId)
-                    }
-                    finishCommand(sessionId, cancelled = cancelled, followUp = null)
+                    finishCommandForOwner(sessionId, coroutineContext[Job], cancelled, followUp = null)
                 }
             }
             commandJobs[sessionId] = job
@@ -758,10 +758,8 @@ class AgentRunManager @Inject constructor(
     suspend fun compactSessionAndAwait(sessionId: String): Boolean? {
         val owner = coroutineContext[Job]
         synchronized(sessionExecutionLock) {
-            if (sessionJobs[sessionId]?.isActive == true || sessionId in _runningCommandSessions.value) {
-                return null
-            }
-            markCommandStarted(sessionId)
+            if (isSessionBusy(sessionId)) return null
+            markCommandStartedLocked(sessionId)
             if (owner != null) commandJobs[sessionId] = owner
         }
 
@@ -772,10 +770,20 @@ class AgentRunManager @Inject constructor(
             cancelled = true
             throw e
         } finally {
-            synchronized(sessionExecutionLock) {
-                if (owner != null && commandJobs[sessionId] == owner) commandJobs.remove(sessionId)
-                finishCommand(sessionId, cancelled = cancelled, followUp = null)
-            }
+            finishCommandForOwner(sessionId, owner, cancelled, followUp = null)
+        }
+    }
+
+    private fun finishCommandForOwner(
+        sessionId: String,
+        owner: Job?,
+        cancelled: Boolean,
+        followUp: (() -> Unit)?
+    ) {
+        synchronized(sessionExecutionLock) {
+            if (owner != null && commandJobs[sessionId] != owner) return
+            if (owner != null) commandJobs.remove(sessionId, owner)
+            finishCommandLocked(sessionId, cancelled, followUp)
         }
     }
 
@@ -1026,8 +1034,9 @@ class AgentRunManager @Inject constructor(
         input: String,
         sessionId: String,
         projectRoot: String
-    ): Job {
-        markCommandStarted(sessionId)
+    ): Job = synchronized(sessionExecutionLock) {
+        if (isSessionBusy(sessionId)) return@synchronized Job().apply { complete() }
+        markCommandStartedLocked(sessionId)
         val job = scope.launch(
             context = BackendExecutionContext.bind(executionBackendRegistry.currentBackend()),
             start = CoroutineStart.LAZY
@@ -1089,15 +1098,12 @@ class AgentRunManager @Inject constructor(
                 cancelled = true
                 throw e
             } finally {
-                if (commandJobs[sessionId] == coroutineContext[Job]) {
-                    commandJobs.remove(sessionId)
-                }
-                finishCommand(sessionId, cancelled = cancelled, followUp = followUp)
+                finishCommandForOwner(sessionId, coroutineContext[Job], cancelled, followUp)
             }
         }
         commandJobs[sessionId] = job
         job.start()
-        return job
+        job
     }
 
     fun stopAgentSession(sessionId: String) {
@@ -1214,44 +1220,48 @@ class AgentRunManager @Inject constructor(
     }
 
     fun stopAllAgents() {
-        val jobs = sessionJobs.values.filter { it.isActive }
-        agentNotificationCenter.clearAll()
-        _queuedRequests.value = emptyMap()
-        goalEmptyTurnCounts.clear()
-        val activeSubIds = subAgentEventBus.activeSubSessionIds.value.toList()
-        activeSubIds.forEach { subAgentEventBus.release(it) }
-        activeSubIds.forEach { id ->
-            if (_subAgentCards.value.containsKey(id)) {
-                markSubAgentFinished(id, SubAgentCardStatus.STOPPED)
+        synchronized(sessionExecutionLock) {
+            val jobs = sessionJobs.values.filter { it.isActive }
+            agentNotificationCenter.clearAll()
+            _queuedRequests.value = emptyMap()
+            goalEmptyTurnCounts.clear()
+            val activeSubIds = subAgentEventBus.activeSubSessionIds.value.toList()
+            activeSubIds.forEach { subAgentEventBus.release(it) }
+            activeSubIds.forEach { id ->
+                if (_subAgentCards.value.containsKey(id)) {
+                    markSubAgentFinished(id, SubAgentCardStatus.STOPPED)
+                }
             }
+            jobs.forEach { it.cancel() }
+            sessionJobs.clear()
+            externalSessionIds.clear()
+            commandJobs.values.forEach { it.cancel() }
+            commandJobs.clear()
+            _runningCommandSessions.value = emptySet()
+            _agentStates.update { states -> states.mapValues { AgentUIState.Idle } }
+            streamingAssistantStore.clearAll()
+            _runningTools.value = emptyMap()
+            _retryStates.value = emptyMap()
+            releaseKeepalive()
         }
-        jobs.forEach { it.cancel() }
-        sessionJobs.clear()
-        externalSessionIds.clear()
-        commandJobs.values.forEach { it.cancel() }
-        commandJobs.clear()
-        _runningCommandSessions.value = emptySet()
-        _agentStates.update { states -> states.mapValues { AgentUIState.Idle } }
-        streamingAssistantStore.clearAll()
-        _runningTools.value = emptyMap()
-        _retryStates.value = emptyMap()
-        releaseKeepalive()
     }
 
     fun clearSessionRuntimeState(sessionId: String) {
-        streamingAssistantStore.clearSession(sessionId)
-        subAgentEventBus.release(sessionId)
-        agentNotificationCenter.clear(sessionId)
-        _queuedRequests.update { it - sessionId }
-        sessionJobs[sessionId]?.cancel()
-        sessionJobs.remove(sessionId)
-        externalSessionIds.remove(sessionId)
-        commandJobs[sessionId]?.cancel()
-        commandJobs.remove(sessionId)
-        _runningCommandSessions.update { it - sessionId }
-        _agentStates.update { it - sessionId }
-        _runningTools.update { it - sessionId }
-        _retryStates.update { it - sessionId }
+        synchronized(sessionExecutionLock) {
+            streamingAssistantStore.clearSession(sessionId)
+            subAgentEventBus.release(sessionId)
+            agentNotificationCenter.clear(sessionId)
+            _queuedRequests.update { it - sessionId }
+            sessionJobs[sessionId]?.cancel()
+            sessionJobs.remove(sessionId)
+            externalSessionIds.remove(sessionId)
+            commandJobs[sessionId]?.cancel()
+            commandJobs.remove(sessionId)
+            _runningCommandSessions.update { it - sessionId }
+            _agentStates.update { it - sessionId }
+            _runningTools.update { it - sessionId }
+            _retryStates.update { it - sessionId }
+        }
     }
 
     private fun markSubAgentRunning(subSessionId: String) {
@@ -1517,7 +1527,8 @@ class AgentRunManager @Inject constructor(
             skipTitleUpdate, notificationSeqs
         )
         synchronized(sessionExecutionLock) {
-            if (sessionJobs[sessionId]?.isActive == true || sessionId in _runningCommandSessions.value) {
+            val busy = isSessionBusy(sessionId)
+            if (busy || !_queuedRequests.value[sessionId].isNullOrEmpty()) {
                 val queued = QueuedRequest(
                     id = UUID.randomUUID().toString(),
                     request = request,
@@ -1533,6 +1544,7 @@ class AgentRunManager @Inject constructor(
                     notificationSeqs = notificationSeqs
                 )
                 _queuedRequests.update { all -> all + (sessionId to ((all[sessionId] ?: emptyList()) + queued)) }
+                if (!busy) processNextInQueue(sessionId)
                 return Job().apply { complete() }
             }
             return executeAgentRequestStreamLocked(
@@ -1570,15 +1582,11 @@ class AgentRunManager @Inject constructor(
             return launchResolvedCommand(resolvedCommand, request, sessionId, projectRoot)
         }
         val runToken = Any()
-        if (targetSessionId != null) {
-            streamingAssistantStore.startRun(targetSessionId, runToken)
-        }
         val job = scope.launch(
             context = BackendExecutionContext.bind(executionBackendRegistry.currentBackend()),
             start = CoroutineStart.LAZY
         ) {
         val sessionId = targetSessionId ?: return@launch
-        coroutineContext[Job]?.let { sessionJobs[sessionId] = it }
         val currentSession = sessionUseCase.getSessionById(sessionId)
         if (currentSession != null && (currentSession.providerId.isNullOrBlank() || currentSession.model.isNullOrBlank())) {
             val defaultProviderId = defaultModelSettingsRepository.getDefaultProviderId().takeIf { it.isNotBlank() }
@@ -2011,14 +2019,20 @@ class AgentRunManager @Inject constructor(
             }
 
         } catch (e: CancellationException) {
-            val cancelledState = _agentStates.value[sessionId]
-            val isOwnJob = sessionJobs[sessionId] == coroutineContext[Job]
-            FileLogger.d(TAG, "stream cancelled: sid=$sessionId isOwnJob=$isOwnJob state=$cancelledState")
-            if (isOwnJob && (cancelledState is AgentUIState.Loading || cancelledState is AgentUIState.Streaming)) {
-                setAgentState(sessionId, AgentUIState.Idle)
-                _completedSessions.update { it - sessionId }
+            val isOwnJob = synchronized(sessionExecutionLock) {
+                if (sessionJobs[sessionId] != coroutineContext[Job]) {
+                    false
+                } else {
+                    val cancelledState = _agentStates.value[sessionId]
+                    if (cancelledState is AgentUIState.Loading || cancelledState is AgentUIState.Streaming) {
+                        setAgentState(sessionId, AgentUIState.Idle)
+                        _completedSessions.update { it - sessionId }
+                    }
+                    true
+                }
             }
-            if (goalActiveAtTurn) {
+            FileLogger.d(TAG, "stream cancelled: sid=$sessionId isOwnJob=$isOwnJob state=${_agentStates.value[sessionId]}")
+            if (isOwnJob && goalActiveAtTurn) {
                 scope.launch {
                     runCatching { sessionUseCase.updateGoalStatus(sessionId, GoalStatus.PAUSED) }
                 }
@@ -2029,61 +2043,75 @@ class AgentRunManager @Inject constructor(
             FileLogger.e(TAG, "executeAgentRequestStream 失败: request=$request", e)
             runStatus = "error"
             runError = e.toUserMessage(context)
-            setAgentState(sessionId, AgentUIState.Error(e.toUserMessage(context)))
-            _completedSessions.update { it - sessionId }
-            if (isSubSession) {
+            val isOwnJob = synchronized(sessionExecutionLock) {
+                if (sessionJobs[sessionId] != coroutineContext[Job]) {
+                    false
+                } else {
+                    setAgentState(sessionId, AgentUIState.Error(runError!!))
+                    _completedSessions.update { it - sessionId }
+                    true
+                }
+            }
+            if (isOwnJob && isSubSession) {
                 sessionUseCase.getSessionById(sessionId)?.parentId?.let { parentId ->
                     subAgentEventBus.emit(
                         SubAgentEvent(
                             subSessionId = sessionId,
                             parentSessionId = parentId,
                             type = SubAgentEventType.FAILED,
-                            detail = e.toUserMessage(context)
+                            detail = runError!!
                         )
                     )
                 }
             }
         } finally {
-            startPendingTitle()
-            val isOwnJob = sessionJobs[sessionId] == coroutineContext[Job]
+            var shouldContinue = false
+            val isOwnJob = synchronized(sessionExecutionLock) {
+                if (sessionJobs[sessionId] != coroutineContext[Job]) {
+                    false
+                } else {
+                    startPendingTitle()
+                    if (isSubSession) subAgentEventBus.release(sessionId)
+                    _runningTools.update { it - sessionId }
+                    setPreparingTool(sessionId, null)
+                    setCompacting(sessionId, false)
+                    setRetryState(sessionId, null)
+                    setRequestQueueState(sessionId, null)
+                    setKeySwitchState(sessionId, null)
+
+                    val finishState = _agentStates.value[sessionId]
+                    val finishStatus = when {
+                        runStatus != "success" -> runStatus
+                        finishState is AgentUIState.Error -> "error"
+                        else -> "success"
+                    }
+                    val finishError = runError ?: (finishState as? AgentUIState.Error)?.message
+                    agentRunStateStore.finished(sessionId, finishStatus, finishError)
+
+                    val currentState = _agentStates.value[sessionId]
+                    if (currentState !is AgentUIState.Error &&
+                        currentState !is AgentUIState.Loading &&
+                        currentState !is AgentUIState.Streaming
+                    ) {
+                        setAgentState(sessionId, AgentUIState.Idle)
+                    }
+                    shouldContinue = currentState !is AgentUIState.Loading && currentState !is AgentUIState.Streaming
+                    sessionJobs.remove(sessionId)
+                    streamingAssistantStore.finishRun(sessionId, runToken, System.currentTimeMillis())
+                    true
+                }
+            }
             FileLogger.d(TAG, "stream finally: sid=$sessionId isOwnJob=$isOwnJob state=${_agentStates.value[sessionId]}")
-            if (isSubSession) subAgentEventBus.release(sessionId)
             if (isOwnJob) {
-                sessionJobs.remove(sessionId)
-                streamingAssistantStore.finishRun(sessionId, runToken, System.currentTimeMillis())
-            }
-            _runningTools.update { it - sessionId }
-            setPreparingTool(sessionId, null)
-            setCompacting(sessionId, false)
-            setRetryState(sessionId, null)
-            setRequestQueueState(sessionId, null)
-            setKeySwitchState(sessionId, null)
-
-            val finishState = _agentStates.value[sessionId]
-            val finishStatus = when {
-                runStatus != "success" -> runStatus
-                finishState is AgentUIState.Error -> "error"
-                else -> "success"
-            }
-            val finishError = runError ?: (finishState as? AgentUIState.Error)?.message
-            agentRunStateStore.finished(sessionId, finishStatus, finishError)
-
-            if (notificationSeqs.isEmpty() ||
-                agentNotificationCenter.peek(sessionId).none { it.seq in notificationSeqs }
-            ) {
-                flushPendingNotifications(sessionId)
-            }
-
-            val currentState = _agentStates.value[sessionId]
-            if (currentState !is AgentUIState.Error &&
-                currentState !is AgentUIState.Loading &&
-                currentState !is AgentUIState.Streaming
-            ) {
-                setAgentState(sessionId, AgentUIState.Idle)
-            }
-            if (currentState !is AgentUIState.Loading && currentState !is AgentUIState.Streaming) {
-                if (turnSucceeded) runCatching { maybeQueueGoalContinuation(sessionId, isGoalTurn, turnHadActivity) }
-                processNextInQueue(sessionId)
+                if (notificationSeqs.isEmpty() ||
+                    agentNotificationCenter.peek(sessionId).none { it.seq in notificationSeqs }
+                ) {
+                    flushPendingNotifications(sessionId)
+                }
+                if (shouldContinue) {
+                    if (turnSucceeded) runCatching { maybeQueueGoalContinuation(sessionId, isGoalTurn, turnHadActivity) }
+                    processNextInQueue(sessionId)
+                }
             }
             if (activeSessionIds().isEmpty()) {
                 releaseKeepalive()
@@ -2091,7 +2119,12 @@ class AgentRunManager @Inject constructor(
         }
     }
         if (targetSessionId != null) {
+            if (isSessionBusy(targetSessionId)) {
+                job.cancel()
+                return Job().apply { complete() }
+            }
             sessionJobs[targetSessionId] = job
+            streamingAssistantStore.startRun(targetSessionId, runToken)
             job.invokeOnCompletion { streamingAssistantStore.finishRun(targetSessionId, runToken) }
         }
         job.start()
@@ -2117,8 +2150,9 @@ class AgentRunManager @Inject constructor(
         onFinished: suspend (succeeded: Boolean) -> Unit = {}
     ): Job {
         val runToken = Any()
-        val job: Job = synchronized(sessionJobs) {
+        val job: Job = synchronized(sessionExecutionLock) {
             sessionJobs[externalSessionId]?.takeIf { it.isActive }?.let { return it }
+            if (isSessionBusy(externalSessionId)) return commandJobs[externalSessionId] ?: Job().apply { complete() }
             externalSessionIds.add(externalSessionId)
             streamingAssistantStore.startRun(externalSessionId, runToken)
             setAgentState(externalSessionId, AgentUIState.Streaming)
@@ -2362,11 +2396,14 @@ class AgentRunManager @Inject constructor(
                     }
                 } catch (e: CancellationException) {
                     turnSucceeded = false
-                    val cancelledState = _agentStates.value[externalSessionId]
-                    val isOwnJob = sessionJobs[externalSessionId] == coroutineContext[Job]
-                    if (isOwnJob && (cancelledState is AgentUIState.Loading || cancelledState is AgentUIState.Streaming)) {
-                        setAgentState(externalSessionId, AgentUIState.Idle)
-                        _completedSessions.update { it - externalSessionId }
+                    synchronized(sessionExecutionLock) {
+                        if (sessionJobs[externalSessionId] == coroutineContext[Job]) {
+                            val cancelledState = _agentStates.value[externalSessionId]
+                            if (cancelledState is AgentUIState.Loading || cancelledState is AgentUIState.Streaming) {
+                                setAgentState(externalSessionId, AgentUIState.Idle)
+                                _completedSessions.update { it - externalSessionId }
+                            }
+                        }
                     }
                     runStatus = "cancelled"
                     throw e
@@ -2375,45 +2412,48 @@ class AgentRunManager @Inject constructor(
                     FileLogger.e(TAG, "launchExternalTurn 失败: sid=$externalSessionId request=$request", e)
                     runStatus = "error"
                     runError = e.toUserMessage(context)
-                    setAgentState(externalSessionId, AgentUIState.Error(runError))
-                    _completedSessions.update { it - externalSessionId }
+                    synchronized(sessionExecutionLock) {
+                        if (sessionJobs[externalSessionId] == coroutineContext[Job]) {
+                            setAgentState(externalSessionId, AgentUIState.Error(runError!!))
+                            _completedSessions.update { it - externalSessionId }
+                        }
+                    }
                 } finally {
-                    val isOwnJob = synchronized(sessionJobs) {
-                        val own = sessionJobs[externalSessionId] == coroutineContext[Job]
-                        if (own) {
+                    val isOwnJob = synchronized(sessionExecutionLock) {
+                        if (sessionJobs[externalSessionId] != coroutineContext[Job]) {
+                            false
+                        } else {
+                            _runningTools.update { it - externalSessionId }
+                            setPreparingTool(externalSessionId, null)
+                            setCompacting(externalSessionId, false)
+                            setRetryState(externalSessionId, null)
+                            setRequestQueueState(externalSessionId, null)
+                            setKeySwitchState(externalSessionId, null)
+
+                            val finishState = _agentStates.value[externalSessionId]
+                            val finishStatus = when {
+                                runStatus != "success" -> runStatus
+                                finishState is AgentUIState.Error -> "error"
+                                else -> "success"
+                            }
+                            val finishError = runError ?: (finishState as? AgentUIState.Error)?.message
+                            agentRunStateStore.finished(externalSessionId, finishStatus, finishError)
+
+                            val currentState = _agentStates.value[externalSessionId]
+                            if (currentState !is AgentUIState.Error &&
+                                currentState !is AgentUIState.Loading &&
+                                currentState !is AgentUIState.Streaming
+                            ) {
+                                setAgentState(externalSessionId, AgentUIState.Idle)
+                            }
+                            if (activeSessionIds().isEmpty()) {
+                                releaseKeepalive()
+                            }
                             sessionJobs.remove(externalSessionId)
                             externalSessionIds.remove(externalSessionId)
+                            streamingAssistantStore.finishRun(externalSessionId, runToken, System.currentTimeMillis())
+                            true
                         }
-                        own
-                    }
-                    if (isOwnJob) {
-                        streamingAssistantStore.finishRun(externalSessionId, runToken, System.currentTimeMillis())
-                    }
-                    _runningTools.update { it - externalSessionId }
-                    setPreparingTool(externalSessionId, null)
-                    setCompacting(externalSessionId, false)
-                    setRetryState(externalSessionId, null)
-                    setRequestQueueState(externalSessionId, null)
-                    setKeySwitchState(externalSessionId, null)
-
-                    val finishState = _agentStates.value[externalSessionId]
-                    val finishStatus = when {
-                        runStatus != "success" -> runStatus
-                        finishState is AgentUIState.Error -> "error"
-                        else -> "success"
-                    }
-                    val finishError = runError ?: (finishState as? AgentUIState.Error)?.message
-                    agentRunStateStore.finished(externalSessionId, finishStatus, finishError)
-
-                    val currentState = _agentStates.value[externalSessionId]
-                    if (currentState !is AgentUIState.Error &&
-                        currentState !is AgentUIState.Loading &&
-                        currentState !is AgentUIState.Streaming
-                    ) {
-                        setAgentState(externalSessionId, AgentUIState.Idle)
-                    }
-                    if (activeSessionIds().isEmpty()) {
-                        releaseKeepalive()
                     }
                     withContext(NonCancellable) {
                         runCatching { onFinished(turnSucceeded) }
@@ -2425,9 +2465,9 @@ class AgentRunManager @Inject constructor(
             }.also { created ->
                 sessionJobs[externalSessionId] = created
                 created.invokeOnCompletion { streamingAssistantStore.finishRun(externalSessionId, runToken) }
+                created.start()
             }
         }
-        job.start()
         return job
     }
 

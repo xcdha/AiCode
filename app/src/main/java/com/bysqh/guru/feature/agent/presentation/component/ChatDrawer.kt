@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -256,7 +257,7 @@ fun ChatDrawerContent(
     var pendingExternalDelete by remember { mutableStateOf<ExternalSessionSummary?>(null) }
     var pendingExternalRename by remember { mutableStateOf<ExternalSessionSummary?>(null) }
     var menuExternalSession by remember { mutableStateOf<ExternalSessionSummary?>(null) }
-    var showAllPlugins by remember { mutableStateOf(false) }
+    var pluginsExpanded by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
     val allSessionIds: List<String> = remember(sessions, subSessionsByParent) {
@@ -410,24 +411,28 @@ fun ChatDrawerContent(
         }
 
         if (pluginEntries.isNotEmpty()) {
-            SettingsGroupHeader(text = stringResource(R.string.settings_plugins))
-            SettingsGroup {
-                pluginEntries.take(3).forEachIndexed { index, entry ->
-                    if (index > 0) SettingsDivider()
-                    SettingsRow(
-                        icon = pluginPageIcon(entry.icon),
-                        title = entry.title.resolve(pluginLanguageTag),
-                        subtitle = stringResource(R.string.plugins_ext_entry_subtitle, entry.pluginId),
-                        onClick = { onPluginEntry(entry) }
-                    )
-                }
-                if (pluginEntries.size > 3) {
-                    SettingsDivider()
-                    SettingsRow(
-                        icon = FeatherIcons.ChevronRight,
-                        title = stringResource(R.string.plugins_more_in_drawer),
-                        onClick = { showAllPlugins = true }
-                    )
+            CollapsibleSessionGroupHeader(
+                text = stringResource(R.string.settings_plugins),
+                count = pluginEntries.size,
+                expanded = pluginsExpanded,
+                onClick = { pluginsExpanded = !pluginsExpanded }
+            )
+            if (pluginsExpanded) {
+                SettingsGroup {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 240.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        pluginEntries.forEachIndexed { index, entry ->
+                            if (index > 0) SettingsDivider()
+                            SettingsRow(
+                                icon = pluginPageIcon(entry.icon),
+                                title = entry.title.resolve(pluginLanguageTag),
+                                onClick = { onPluginEntry(entry) }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -458,31 +463,6 @@ fun ChatDrawerContent(
         }
     }
 
-    if (showAllPlugins && pluginEntries.isNotEmpty()) {
-        AdaptiveModalBottomSheet(onDismissRequest = { showAllPlugins = false }) {
-            Text(
-                text = stringResource(R.string.settings_plugins),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
-            )
-            Column(modifier = Modifier.padding(bottom = Spacing.xl)) {
-                pluginEntries.forEachIndexed { index, entry ->
-                    if (index > 0) SettingsDivider()
-                    SettingsRow(
-                        icon = pluginPageIcon(entry.icon),
-                        title = entry.title.resolve(pluginLanguageTag),
-                        subtitle = stringResource(R.string.plugins_ext_entry_subtitle, entry.pluginId),
-                        onClick = {
-                            showAllPlugins = false
-                            onPluginEntry(entry)
-                        }
-                    )
-                }
-            }
-        }
-    }
 
     pasteConflict?.let { (_, targetPath) ->
         AlertDialog(

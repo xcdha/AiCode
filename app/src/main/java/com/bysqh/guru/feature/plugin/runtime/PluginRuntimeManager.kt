@@ -13,7 +13,6 @@ import com.bysqh.guru.feature.plugin.domain.PluginRuntime
 import com.bysqh.guru.feature.settings.data.repository.ContainerSettingsRepository
 import com.bysqh.guru.feature.plugin.overlay.PluginOverlayException
 import com.bysqh.guru.feature.plugin.overlay.PluginOverlayManager
-import com.bysqh.guru.feature.settings.data.repository.ExecutionMode
 import com.bysqh.guru.feature.settings.data.repository.ExecutionModeHolder
 import com.bysqh.guru.feature.workspace.data.repository.WorkspaceRepository
 import com.bysqh.guru.feature.workspace.domain.FileAccessProvider
@@ -30,7 +29,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -461,12 +459,10 @@ class PluginRuntimeManager @Inject constructor(
     }
 
     /** 本地默认容器；SSH 模式下插件进程仍跑在手机端，与 MCP stdio 一致。 */
-    private suspend fun runtimeProfile(): ContainerProfile {
-        val id = containerSettingsRepository.defaultContainerIdFlow.first()
-        val profiles = containerSettingsRepository.customProfilesFlow.first()
-        return profiles.firstOrNull { it.id == id && it.mode == ExecutionMode.LOCAL_PROOT }
-            ?: ContainerProfile.BUILTIN_ALPINE
-    }
+    private suspend fun runtimeProfile(): ContainerProfile =
+        containerSettingsRepository.resolveRuntimeProfile(
+            executionModeHolder.currentBackend().capabilities.isRemoteEnvironment
+        )
 
     /** 宿主文件路径映射到容器内路径：插件目录由 `.guru` 绑定挂载到 `/root/.guru`。 */
     private fun containerDir(file: File): String = installer.containerPathFor(file)
