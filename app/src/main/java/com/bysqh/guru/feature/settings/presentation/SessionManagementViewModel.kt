@@ -16,6 +16,7 @@ import com.bysqh.guru.feature.agent.presentation.run.AgentRunManager
 import com.bysqh.guru.feature.backup.domain.BackupManager
 import com.bysqh.guru.feature.workspace.data.repository.WorkspaceRepository
 import com.bysqh.guru.feature.workspace.domain.model.Workspace
+import com.bysqh.guru.feature.workspace.domain.model.WorkspaceRef
 import com.bysqh.guru.feature.workspace.domain.model.WorkspaceType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -69,7 +70,15 @@ data class WorkspaceBucket(
     val isCurrent: Boolean = false,
     val isAvailable: Boolean = false,
     val sessions: List<ChatSession> = emptyList()
-)
+) {
+    val identityRef: WorkspaceRef?
+        get() = workspace?.ref ?: sessions.firstNotNullOfOrNull { it.workspaceRef }
+
+    val identityKey: String
+        get() = identityRef?.let { ref ->
+            (if (workspace == null) "offline:" else "ref:") + "${ref.backendInstanceId}:${ref.workspaceId}"
+        } ?: "legacy:$path"
+}
 
 @Immutable
 data class SessionMessageSearchHit(
@@ -133,9 +142,22 @@ class SessionManagementViewModel @Inject constructor(
     val selectedSessionId: StateFlow<String?> = _selectedSessionId.asStateFlow()
 
     private val currentSelection = sessionSelectionStore.selection
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null to null)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, SessionSelectionStore.Selection(null, null, null))
 
-    private val allSessionEntities = sessionUseCase.getAllStandardSessionsFlow()
+    private val allSessionEntities = sessionUseCase.getAllSessionsFlow()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val rootSessionsByPath = workspaceRepository.workspaces
+        .map { workspaces -> workspaces.map { it.path }.distinct() }
+        .flatMapLatest { paths ->
+            val listed = if (paths.isEmpty()) flowOf(emptyList()) else
+                combine(paths.map(chatSessionDao::getRootSessionsByWorkspacePath)) { rows -> rows.flatMap { it } }
+            val unlisted = if (paths.isEmpty()) chatSessionDao.getAllStandardSessionsFlow()
+            else chatSessionDao.getUnlistedLegacySessions(paths)
+            combine(listed, unlisted) { present, missing ->
+                present + missing.filter { it.parentId == null }
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val messageCounts: StateFlow<Map<String, Int>> = agentMessageDao.getSessionMessageCountsFlow()
@@ -171,12 +193,13 @@ class SessionManagementViewModel @Inject constructor(
     val allBuckets: StateFlow<List<WorkspaceBucket>> = combine(
         workspaceRepository.workspaces,
         workspaceRepository.current,
-        allSessionEntities
-    ) { workspaces, currentWs, entities ->
+        combine(rootSessionsByPath, allSessionEntities) { legacy, all -> legacy to all }
+    ) { workspaces, currentWs, (legacy, all) ->
         buildWorkspaceBuckets(
             workspaces = workspaces,
             currentWorkspace = currentWs,
-            rootSessions = entities.filter { it.parentId == null }.map { it.toDomain() },
+            rootSessions = (legacy.filter { it.parentId == null } + all.filter { it.workspaceRef != null && it.parentId == null })
+                .distinctBy { it.id }.map { it.toDomain() },
             projectsRootPath = projectsRootPath
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -223,7 +246,8 @@ class SessionManagementViewModel @Inject constructor(
                 flowOf(emptyList())
             } else {
                 flow {
-                    val nameByPath = buckets.associate { it.path to it.name }
+                    val nameByPath = buckets.groupBy { it.path }.filterValues { it.size == 1 }
+                        .mapValues { (_, matches) -> matches.single().name }
                     val matches = withContext(Dispatchers.IO) {
                         agentMessageDao.searchAllWorkspaces(escapeLike(keyword), SEARCH_LIMIT)
                     }
@@ -259,7 +283,9 @@ class SessionManagementViewModel @Inject constructor(
                 if (session == null) {
                     flowOf(SessionDetailState())
                 } else {
-                    val bucket = buckets.firstOrNull { it.path == session.workspacePath }
+                    val bucket = buckets.firstOrNull { candidate ->
+                        candidate.sessions.any { it.id == session.id }
+                    }
                     val subs = entities.filter { it.parentId == sid }.map { it.toDomain() }
                     agentMessageDao.getMessagesBySession(sid).map { rows ->
                         val uiMessages = rows
@@ -297,38 +323,43 @@ class SessionManagementViewModel @Inject constructor(
     fun isCurrentWorkspaceActiveSession(sessionId: String): Boolean {
         val currentPath = workspaceRepository.current.value?.path ?: return false
         val saved = currentSelection.value
-        return saved.second == currentPath && saved.first == sessionId
+        val currentRef = workspaceRepository.current.value?.ref ?: return false
+        return saved.workspacePath == currentPath && saved.workspaceRef == currentRef && saved.sessionId == sessionId
     }
 
     fun willMoveTriggerCurrentFollow(sessionIds: Collection<String>, targetBucket: WorkspaceBucket): Boolean {
         val targetWs = targetBucket.workspace ?: return false
         if (!targetWs.available) return false
-        val currentWsPath = workspaceRepository.current.value?.path ?: return false
-        if (targetWs.path == currentWsPath) return false
+        val currentWorkspace = workspaceRepository.current.value ?: return false
+        val currentWsPath = currentWorkspace.path
+        if (targetWs.ref == currentWorkspace.ref) return false
         val saved = currentSelection.value
-        val activeId = saved.first?.takeIf { saved.second == currentWsPath } ?: return false
+        val currentRef = workspaceRepository.current.value?.ref ?: return false
+        val activeId = saved.sessionId?.takeIf {
+            saved.workspacePath == currentWsPath && saved.workspaceRef == currentRef
+        } ?: return false
         return activeId in sessionIds ||
             allSessionEntities.value.any { it.id == activeId && it.parentId in sessionIds }
     }
 
     fun hasRunningSessionsInCurrentWorkspace(): Boolean {
-        val currentWsPath = workspaceRepository.current.value?.path ?: return false
+        val currentWorkspace = workspaceRepository.current.value ?: return false
         val ids = allSessionEntities.value
-            .filter { it.workspacePath == currentWsPath }
+            .filter { it.workspacePath == currentWorkspace.path && (it.workspaceRef == null || it.workspaceRef == currentWorkspace.ref) }
             .map { it.id }
         return agentRunManager.hasActiveSessions(ids)
     }
 
     fun needsSwitchConfirmation(targetWorkspace: Workspace): Boolean {
-        val currentWsPath = workspaceRepository.current.value?.path ?: return false
-        return targetWorkspace.path != currentWsPath && hasRunningSessionsInCurrentWorkspace()
+        val currentRef = workspaceRepository.current.value?.ref ?: return false
+        return targetWorkspace.ref != currentRef && hasRunningSessionsInCurrentWorkspace()
     }
 
-    fun isCrossEnvironmentMove(sourcePaths: Set<String>, targetBucket: WorkspaceBucket): Boolean {
+    fun isCrossEnvironmentMove(sourceKeys: Set<String>, targetBucket: WorkspaceBucket): Boolean {
         if (!targetBucket.isAvailable || !targetBucket.source.isCurrentBackend) return true
-        val bucketByPath = allBuckets.value.associateBy { it.path }
-        return sourcePaths.any { srcPath ->
-            val src = bucketByPath[srcPath] ?: return@any true
+        val bucketByKey = allBuckets.value.associateBy { it.identityKey }
+        return sourceKeys.any { sourceKey ->
+            val src = bucketByKey[sourceKey] ?: return@any true
             !src.source.isCurrentBackend || !src.isAvailable || src.source.isRemoteLike != targetBucket.source.isRemoteLike
         }
     }
@@ -353,21 +384,25 @@ class SessionManagementViewModel @Inject constructor(
 
         val currentWsPath = workspaceRepository.current.value?.path
         val saved = sessionSelectionStore.load()
-        val activeId = saved.first?.takeIf { saved.second == currentWsPath }
+        val activeId = saved.sessionId?.takeIf {
+            saved.workspacePath == currentWsPath && saved.workspaceRef == workspaceRepository.current.value?.ref
+        }
         val targetWs = targetBucket.workspace?.takeIf { it.available }
+        val targetRef = targetBucket.identityRef
         val follows = activeId != null &&
             targetWs != null &&
-            targetWs.path != currentWsPath &&
+            targetWs.ref != workspaceRepository.current.value?.ref &&
             (activeId in movableIds || allSessionEntities.value.any { it.id == activeId && it.parentId in movableIds })
 
         val preferredEmptyId = activeId?.takeIf { it in movableIds }
         val moved = sessionUseCase.moveSessionsToWorkspace(
             sessionIds = movableIds,
             targetWorkspacePath = targetBucket.path,
-            preferredEmptyId = preferredEmptyId
+            preferredEmptyId = preferredEmptyId,
+            targetWorkspaceRef = targetRef
         )
         if (moved.isNotEmpty() && follows) {
-            sessionSelectionStore.save(activeId!!, targetWs!!.path)
+            sessionSelectionStore.save(activeId!!, targetWs!!.path, targetWs.ref)
         }
         onResult(
             MoveSessionsOutcome(
@@ -438,16 +473,28 @@ internal fun buildWorkspaceBuckets(
     rootSessions: List<ChatSession>,
     projectsRootPath: String
 ): List<WorkspaceBucket> {
-    val sessionsByPath = rootSessions.groupBy { it.workspacePath }
-    val knownPaths = mutableSetOf<String>()
-
+    val sessionsByRef = rootSessions.filter { it.workspaceRef != null }.groupBy { it.workspaceRef }
+    val legacyByPath = rootSessions.filter { it.workspaceRef == null }.groupBy { it.workspacePath }
+    val boundRefsByPath = rootSessions.filter { it.workspaceRef != null }
+        .groupBy({ it.workspacePath }, { it.workspaceRef!! })
+        .mapValues { (_, refs) -> refs.toSet() }
+    val workspacesByPath = workspaces.groupBy { it.path }
+    val ambiguousLegacyPaths = legacyByPath.keys.filterTo(mutableSetOf()) { path ->
+        val pathWorkspaces = workspacesByPath[path].orEmpty()
+        val pathRefs = boundRefsByPath[path].orEmpty()
+        pathWorkspaces.size > 1 || pathRefs.size > 1 ||
+            (pathWorkspaces.size == 1 && pathRefs.any { it != pathWorkspaces.single().ref }) ||
+            (pathWorkspaces.isEmpty() && pathRefs.isNotEmpty())
+    }
     val currentBackendBuckets = workspaces.map { ws ->
-        knownPaths += ws.path
         val source = when (ws.type) {
             WorkspaceType.INTERNAL -> WorkspaceBucketSource.CURRENT_INTERNAL
             WorkspaceType.EXTERNAL_LOCAL -> WorkspaceBucketSource.CURRENT_EXTERNAL
             WorkspaceType.REMOTE -> WorkspaceBucketSource.CURRENT_REMOTE
         }
+        val legacy = if (workspacesByPath[ws.path]?.size == 1 &&
+            boundRefsByPath[ws.path].orEmpty().all { it == ws.ref }
+        ) legacyByPath[ws.path].orEmpty() else emptyList()
         WorkspaceBucket(
             path = ws.path,
             name = ws.name,
@@ -455,33 +502,46 @@ internal fun buildWorkspaceBuckets(
             workspace = ws,
             isCurrent = currentWorkspace?.ref == ws.ref,
             isAvailable = ws.available,
-            sessions = sessionsByPath[ws.path].orEmpty()
+            sessions = (sessionsByRef[ws.ref].orEmpty() + legacy).distinctBy { it.id }
         )
     }
 
-    val offlineBuckets = sessionsByPath.entries
-        .filter { (path, list) -> path !in knownPaths && list.isNotEmpty() }
-        .map { (path, list) ->
-            val source = classifyOfflineWorkspacePath(path, projectsRootPath)
-            val name = path.trimEnd('/').substringAfterLast('/').ifBlank { path }
-            WorkspaceBucket(
-                path = path,
-                name = name,
-                source = source,
-                workspace = null,
-                isCurrent = false,
-                isAvailable = false,
-                sessions = list
-            )
-        }
+    val knownRefs = workspaces.mapTo(mutableSetOf()) { it.ref }
+    val boundOfflineBuckets = sessionsByRef.entries
+        .filter { (ref, sessions) -> ref !in knownRefs && sessions.isNotEmpty() }
+        .map { (_, sessions) -> offlineWorkspaceBucket(sessions.first().workspacePath, sessions, projectsRootPath) }
+    val ambiguousLegacyBuckets = legacyByPath.entries
+        .filter { (path, sessions) -> path in ambiguousLegacyPaths && sessions.isNotEmpty() }
+        .map { (path, sessions) -> offlineWorkspaceBucket(path, sessions, projectsRootPath, namePrefix = "未归属 · ") }
+    val unlistedLegacyBuckets = legacyByPath.entries
+        .filter { (path, sessions) -> path !in workspacesByPath && path !in ambiguousLegacyPaths && sessions.isNotEmpty() }
+        .map { (path, sessions) -> offlineWorkspaceBucket(path, sessions, projectsRootPath) }
+    val offlineBuckets = (boundOfflineBuckets + ambiguousLegacyBuckets + unlistedLegacyBuckets)
         .sortedByDescending { bucket -> bucket.sessions.maxOfOrNull { it.updatedAt } ?: 0L }
-
     val orderedCurrent = currentBackendBuckets.sortedWith(
         compareByDescending<WorkspaceBucket> { it.isCurrent }
             .thenByDescending { it.isAvailable }
             .thenBy { it.name.lowercase() }
     )
     return orderedCurrent + offlineBuckets
+}
+
+private fun offlineWorkspaceBucket(
+    path: String,
+    sessions: List<ChatSession>,
+    projectsRootPath: String,
+    namePrefix: String = ""
+): WorkspaceBucket {
+    val name = path.trimEnd('/').substringAfterLast('/').ifBlank { path }
+    return WorkspaceBucket(
+        path = path,
+        name = namePrefix + name,
+        source = classifyOfflineWorkspacePath(path, projectsRootPath),
+        workspace = null,
+        isCurrent = false,
+        isAvailable = false,
+        sessions = sessions
+    )
 }
 
 internal fun classifyOfflineWorkspacePath(

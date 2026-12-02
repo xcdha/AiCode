@@ -2,6 +2,7 @@ package com.bysqh.guru.feature.agent.domain.session
 
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.bysqh.guru.feature.workspace.domain.model.WorkspaceRef
 import kotlinx.coroutines.channels.Channel
 
 /** 插件发起的会话操作；由聊天页的 ViewModel 消费并转成普通用户轮次或 UI 动作。 */
@@ -10,24 +11,26 @@ sealed interface AgentChatRequest {
     data class Send(
         val sessionId: String,
         val text: String,
-        val workspacePath: String
+        val workspacePath: String,
+        val workspaceRef: WorkspaceRef? = null
     ) : AgentChatRequest
 
     /** 停止 [sessionId] 正在运行的 AI 轮次。 */
-    data class Stop(val sessionId: String) : AgentChatRequest
+    data class Stop(val sessionId: String, val workspaceRef: WorkspaceRef? = null) : AgentChatRequest
 
     /** 把 [sessionId] 切换为聊天页当前会话。 */
-    data class Select(val sessionId: String) : AgentChatRequest
+    data class Select(val sessionId: String, val workspaceRef: WorkspaceRef? = null) : AgentChatRequest
 
     /** 把文本写入 [sessionId] 的输入框草稿；[sessionId] 为空表示当前会话，[append] 为 true 时追加。 */
     data class SetDraft(
         val sessionId: String?,
         val text: String,
-        val append: Boolean = false
+        val append: Boolean = false,
+        val workspaceRef: WorkspaceRef? = null
     ) : AgentChatRequest
 
     /** 删除会话及其消息；由聊天页负责取消在途任务与清理运行时状态。 */
-    data class Delete(val sessionId: String) : AgentChatRequest
+    data class Delete(val sessionId: String, val workspaceRef: WorkspaceRef? = null) : AgentChatRequest
 }
 
 /**

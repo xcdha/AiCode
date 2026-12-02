@@ -24,6 +24,7 @@ import com.bysqh.guru.feature.settings.data.repository.DefaultModelSettingsRepos
 import com.bysqh.guru.feature.settings.data.repository.ModelReasoningEffortRepository
 import com.bysqh.guru.feature.workspace.data.repository.WorkspaceRepository
 import com.bysqh.guru.feature.workspace.domain.model.Workspace
+import com.bysqh.guru.feature.workspace.domain.model.WorkspaceRef
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -94,13 +95,22 @@ class PluginChatServiceTest {
         planApprovalManager: PlanApprovalManager = mockk(relaxed = true),
         runManager: AgentRunManager = mockk(relaxed = true),
         pluginObservations: PluginObservationEvents = mockk(relaxed = true),
-        workspace: String? = workspacePath
+        workspace: String? = workspacePath,
+        workspaceRepositoryOverride: WorkspaceRepository? = null
     ): PluginChatService {
         val pluginManager = mockk<PluginManager>(relaxed = true)
         every { pluginManager.plugins } returns MutableStateFlow(listOf(activePlugin()))
 
-        val workspaceRepository = mockk<WorkspaceRepository>(relaxed = true)
-        every { workspaceRepository.activeWorkspace() } returns workspace?.let { Workspace(name = "project", path = it) }
+        val workspaceRepository = workspaceRepositoryOverride ?: mockk(relaxed = true)
+        if (workspaceRepositoryOverride == null) {
+            every { workspaceRepository.activeWorkspace() } returns workspace?.let { Workspace(name = "project", path = it) }
+        }
+        coEvery { sessionUseCase.claimLegacySessions(any(), any()) } coAnswers { firstArg<List<String>>().size }
+        coEvery { workspaceRepository.withCurrentWorkspace(any<WorkspaceRef?>(), any<suspend () -> Boolean>()) } coAnswers {
+            val expected = firstArg<WorkspaceRef?>()
+            val current = workspaceRepository.activeWorkspace()?.ref
+            if (current != expected) false else secondArg<suspend () -> Boolean>().invoke()
+        }
 
         val defaultModel = mockk<DefaultModelSettingsRepository>(relaxed = true)
         coEvery { defaultModel.getDefaultProviderId() } returns "provider"
@@ -169,6 +179,36 @@ class PluginChatServiceTest {
             })
         }
         verify(exactly = 1) { observations.sessionCreated("session-1", "plugin", workspaceRef) }
+    }
+
+    @Test
+    fun listSessionsDoesNotExposeSamePathSessionFromAnotherBackend() = runTest {
+        val firstWorkspace = Workspace(name = "project", path = workspacePath, id = "same-id", instanceId = "backend-a")
+        val secondWorkspace = firstWorkspace.copy(instanceId = "backend-b")
+        val sessionDao = mockk<ChatSessionDao>(relaxed = true)
+        val a = session("a").copy(backendInstanceId = firstWorkspace.instanceId, workspaceId = firstWorkspace.id)
+        val b = session("b").copy(backendInstanceId = secondWorkspace.instanceId, workspaceId = secondWorkspace.id)
+        coEvery { sessionDao.getRootSessionsByWorkspaceRefOnce(firstWorkspace.instanceId, firstWorkspace.id) } returns listOf(a)
+        coEvery { sessionDao.getRootSessionsByWorkspaceOnce(workspacePath) } returns listOf(session("legacy"))
+        coEvery { sessionDao.getAllOnce() } returns listOf(b)
+        val sessionUseCase = mockk<SessionUseCase>(relaxed = true)
+        coEvery { sessionUseCase.hasConflictingWorkspaceRef(workspacePath, firstWorkspace.ref) } returns true
+        val workspaceRepository = mockk<WorkspaceRepository>(relaxed = true)
+        every { workspaceRepository.activeWorkspace() } returns firstWorkspace
+        coEvery { workspaceRepository.withCurrentWorkspace(any<WorkspaceRef?>(), any<suspend () -> Boolean>()) } coAnswers {
+            if (firstArg<WorkspaceRef?>() == firstWorkspace.ref) secondArg<suspend () -> Boolean>().invoke() else false
+        }
+        val service = service(
+            sessionDao = sessionDao,
+            sessionUseCase = sessionUseCase,
+            workspace = workspacePath,
+            workspaceRepositoryOverride = workspaceRepository
+        )
+
+        val result = service.listSessions(pluginId, buildJsonObject {}) as JsonObject
+        val ids = result["sessions"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content }
+        assertEquals(listOf("a"), ids)
+        coVerify(exactly = 0) { sessionUseCase.claimLegacySessions(any(), any()) }
     }
 
     @Test

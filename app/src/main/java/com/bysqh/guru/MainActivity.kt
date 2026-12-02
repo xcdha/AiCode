@@ -1374,14 +1374,14 @@ fun AppNavigation(
                     },
                     onStopAllAndCloseTerminal = { agentViewModel.stopAllAndCloseTerminal() },
                     onOpenSessionInWorkspace = { targetWs, sessionId ->
-                        agentViewModel.prepareFollowSession(targetWs.path, sessionId)
+                        agentViewModel.prepareFollowSession(targetWs.path, targetWs.ref, sessionId)
                         if (currentWorkspace?.ref != targetWs.ref) {
                             workspaceViewModel.selectWorkspace(targetWs.ref)
                         }
                         navController.popBackStack()
                     },
                     onFollowMovedSession = { targetWs, sessionId ->
-                        agentViewModel.prepareFollowSession(targetWs.path, sessionId)
+                        agentViewModel.prepareFollowSession(targetWs.path, targetWs.ref, sessionId)
                         if (currentWorkspace?.ref != targetWs.ref) {
                             workspaceViewModel.selectWorkspace(targetWs.ref)
                         }

@@ -246,8 +246,8 @@ internal fun SessionManagementSectionHost(
 
     fun requestMove(sessionIds: Set<String>, targetBucket: WorkspaceBucket) {
         val movable = sessionIds.filter { sid ->
-            val s = allRootSessions[sid]
-            s != null && s.workspacePath != targetBucket.path
+            val session = allRootSessions[sid]
+            session != null && (session.workspacePath != targetBucket.path || session.workspaceRef != targetBucket.identityRef)
         }.toSet()
         if (movable.isEmpty()) return
         val idle = movable.filterNot { it in activeOrQueuedIds }.toSet()
@@ -255,8 +255,10 @@ internal fun SessionManagementSectionHost(
             Toast.makeText(context, runningBlockedText, Toast.LENGTH_SHORT).show()
             return
         }
-        val sourcePaths = idle.mapNotNull { allRootSessions[it]?.workspacePath }.toSet()
-        if (viewModel.isCrossEnvironmentMove(sourcePaths, targetBucket)) {
+        val sourceKeys = idle.mapNotNull { sessionId ->
+            allBuckets.firstOrNull { bucket -> bucket.sessions.any { it.id == sessionId } }?.identityKey
+        }.toSet()
+        if (viewModel.isCrossEnvironmentMove(sourceKeys, targetBucket)) {
             pendingConfirmMove = PendingConfirmMove.CrossEnv(idle, targetBucket)
             return
         }
@@ -329,7 +331,7 @@ internal fun SessionManagementSectionHost(
             },
             onTogglePin = {
                 menuSession = null
-                viewModel.togglePinSession(session)
+                viewModel.togglePinSession(session.id)
             },
             onRename = {
                 menuSession = null
@@ -358,10 +360,12 @@ internal fun SessionManagementSectionHost(
     }
 
     pendingMoveIds?.let { ids ->
-        val sourcePaths = ids.mapNotNull { allRootSessions[it]?.workspacePath }.toSet()
+        val sourceKeys = ids.mapNotNull { sessionId ->
+            allBuckets.firstOrNull { bucket -> bucket.sessions.any { it.id == sessionId } }?.identityKey
+        }.toSet()
         TargetWorkspacePickerSheet(
             buckets = allBuckets,
-            disabledPaths = if (sourcePaths.size == 1) sourcePaths else emptySet(),
+            disabledPaths = if (sourceKeys.size == 1) sourceKeys else emptySet(),
             onSelectBucket = { targetBucket ->
                 pendingMoveIds = null
                 if (selection.isActive) selection.exit()
@@ -601,20 +605,20 @@ private fun SessionManagementContent(
                     )
                 ) {
                     filteredBuckets.forEach { bucket ->
-                        val expanded = bucket.path !in collapsedPaths
-                        item(key = "mgmt-hdr-${bucket.path}", contentType = "bucket-header") {
+                        val expanded = bucket.identityKey !in collapsedPaths
+                        item(key = "mgmt-hdr-${bucket.identityKey}", contentType = "bucket-header") {
                             WorkspaceBucketHeader(
                                 bucket = bucket,
                                 expanded = expanded,
                                 onToggleExpand = {
-                                    collapsedPaths = if (expanded) collapsedPaths + bucket.path else collapsedPaths - bucket.path
+                                    collapsedPaths = if (expanded) collapsedPaths + bucket.identityKey else collapsedPaths - bucket.identityKey
                                 }
                             )
                         }
 
                         if (expanded) {
                             if (bucket.sessions.isEmpty()) {
-                                item(key = "mgmt-empty-${bucket.path}", contentType = "bucket-empty") {
+                                item(key = "mgmt-empty-${bucket.identityKey}", contentType = "bucket-empty") {
                                     Surface(
                                         shape = RoundedCornerShape(Radius.mdLarge),
                                         color = MaterialTheme.semanticColors.cardSurface.copy(alpha = 0.6f),
@@ -1142,8 +1146,8 @@ private fun TargetWorkspacePickerSheet(
                 modifier = Modifier.heightIn(max = 360.dp),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs)
             ) {
-                items(buckets, key = { it.path }) { bucket ->
-                    val isSource = bucket.path in disabledPaths
+                items(buckets, key = { it.identityKey }) { bucket ->
+                    val isSource = bucket.identityKey in disabledPaths
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1320,10 +1324,11 @@ internal fun SessionDetailSectionHost(
     if (showMoveSheet) {
         TargetWorkspacePickerSheet(
             buckets = allBuckets,
-            disabledPaths = setOf(session.workspacePath),
+            disabledPaths = setOf(bucket?.identityKey ?: "legacy:${session.workspacePath}"),
             onSelectBucket = { targetBucket ->
                 showMoveSheet = false
-                if (viewModel.isCrossEnvironmentMove(setOf(session.workspacePath), targetBucket)) {
+                val sourceKey = bucket?.identityKey ?: "legacy:${session.workspacePath}"
+                if (viewModel.isCrossEnvironmentMove(setOf(sourceKey), targetBucket)) {
                     pendingConfirmMove = PendingConfirmMove.CrossEnv(setOf(session.id), targetBucket)
                 } else if (viewModel.willMoveTriggerCurrentFollow(setOf(session.id), targetBucket) &&
                     viewModel.hasRunningSessionsInCurrentWorkspace()

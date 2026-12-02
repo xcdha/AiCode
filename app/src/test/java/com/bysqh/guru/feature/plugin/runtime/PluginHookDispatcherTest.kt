@@ -111,7 +111,9 @@ class PluginHookDispatcherTest {
         every { workspaces.activeWorkspace() } answers { current.value }
         val sessions = mockk<SessionUseCase>()
         val session = ChatSessionEntity("s1", "Test", 0, 0, a.path, backendInstanceId = a.instanceId, workspaceId = a.id)
+        val sessionB = ChatSessionEntity("s2", "Test B", 0, 0, b.path, backendInstanceId = b.instanceId, workspaceId = b.id)
         coEvery { sessions.getSessionById(session.id) } returns session
+        coEvery { sessions.getSessionById(sessionB.id) } returns sessionB
         coEvery { sessions.getSessionById("legacy") } returns session.copy(id = "legacy", backendInstanceId = null, workspaceId = null)
         val observations = PluginObservationEvents { current.value?.ref }
         val events = mutableListOf<PluginObservationEvents.PageEvent>()
@@ -135,20 +137,24 @@ class PluginHookDispatcherTest {
         committed.value = b
         runCurrent()
         observations.sessionSelected(null, "s1")
+        runCurrent()
+        observations.sessionSelected(null, sessionB.id)
+        runCurrent()
         appState.value = true
         runCurrent()
 
         assertEquals(
-            listOf("chat.session.selected", "workspace.changed", "app.foreground.changed"),
+            listOf("chat.session.selected", "workspace.changed", "chat.session.selected", "app.foreground.changed"),
             events.map { it.name }
         )
         assertEquals(a.ref, events[0].workspaceRef)
         assertEquals(setOf("previousWorkspaceKey", "workspaceKey", "backendId"), events[1].payload.keys)
         assertTrue(!events[1].payload.toString().contains(a.path))
         assertEquals(b.ref, events[1].workspaceRef)
-        // The delayed selection event for A is stale after B becomes active; foreground transitions are page-wide.
-        assertEquals(null, events[2].workspaceRef)
-        assertEquals(JsonPrimitive(true), events[2].payload["isForeground"])
+        assertEquals(b.ref, events[2].workspaceRef)
+        // The foreground event is page-wide, while the valid session selection remains scoped to B.
+        assertEquals(null, events[3].workspaceRef)
+        assertEquals(JsonPrimitive(true), events[3].payload["isForeground"])
     }
 
     @Test

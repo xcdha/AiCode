@@ -931,7 +931,7 @@ class WorkspaceRepository internal constructor(
     /** 新建会话尚未写入工作区身份，其 ref 列为空、只能按路径匹配，故两种方式都要清。 */
     private suspend fun deleteWorkspaceSessions(target: Workspace) {
         sessionUseCase.deleteSessionsByWorkspace(target.ref)
-        sessionUseCase.deleteSessionsByWorkspace(target.path)
+        sessionUseCase.deleteUnambiguousLegacySessionsByWorkspace(target.path, target.ref)
     }
 
     suspend fun deleteWorkspace(ref: WorkspaceRef) = withContext(Dispatchers.IO) {

@@ -816,13 +816,26 @@ class AgentRunManager @Inject constructor(
         startCommand(sessionId, job)
     }
 
-    suspend fun compactSessionAndAwait(sessionId: String): Boolean? {
+    suspend fun compactSessionAndAwait(sessionId: String, expectedWorkspaceRef: WorkspaceRef? = null): Boolean? {
         val owner = coroutineContext[Job]
-        synchronized(sessionExecutionLock) {
-            if (isSessionBusy(sessionId)) return null
-            markCommandStartedLocked(sessionId)
-            if (owner != null) { commandJobs[sessionId] = owner; trackLocalJob(sessionId, owner) }
+        val admit: suspend () -> Boolean = admit@{
+            if (expectedWorkspaceRef != null) {
+                val session = sessionUseCase.getSessionById(sessionId)
+                if (session?.workspaceRef != expectedWorkspaceRef) return@admit false
+            }
+            synchronized(sessionExecutionLock) {
+                if (isSessionBusy(sessionId)) return@synchronized false
+                markCommandStartedLocked(sessionId)
+                if (owner != null) { commandJobs[sessionId] = owner; trackLocalJob(sessionId, owner) }
+                true
+            }
         }
+        val admitted = if (expectedWorkspaceRef == null) {
+            admit()
+        } else {
+            workspaceRepository.withCurrentWorkspace(expectedWorkspaceRef) { admit() }
+        }
+        if (!admitted) return null
         var cancelled = false
         return try { runCompaction(sessionId) } catch (e: CancellationException) {
             cancelled = true
@@ -1604,17 +1617,48 @@ class AgentRunManager @Inject constructor(
     private suspend fun handleAgentChatRequest(request: AgentChatRequest) {
         when (request) {
             is AgentChatRequest.Send -> {
-                if (sessionUseCase.getSessionById(request.sessionId) == null) return
-                enqueueAgentRequest(
-                    request = request.text,
-                    projectRoot = request.workspacePath,
-                    targetSessionId = request.sessionId
-                )
+                val workspaceRef = request.workspaceRef ?: return
+                workspaceRepository.withCurrentWorkspace(workspaceRef) {
+                    val session = sessionUseCase.getSessionById(request.sessionId) ?: return@withCurrentWorkspace false
+                    if (session.workspacePath != request.workspacePath || session.workspaceRef != workspaceRef) return@withCurrentWorkspace false
+                    enqueueAgentRequest(
+                        request = request.text,
+                        projectRoot = request.workspacePath,
+                        targetSessionId = request.sessionId
+                    )
+                    true
+                }
             }
-            is AgentChatRequest.Stop -> stopAgentSession(request.sessionId)
-            is AgentChatRequest.Select,
-            is AgentChatRequest.SetDraft,
-            is AgentChatRequest.Delete -> _uiRequests.tryEmit(request)
+            is AgentChatRequest.Stop -> {
+                val ref = request.workspaceRef ?: return
+                workspaceRepository.withCurrentWorkspace(ref) {
+                    if (sessionUseCase.getSessionById(request.sessionId, ref) == null) return@withCurrentWorkspace false
+                    stopAgentSession(request.sessionId)
+                    true
+                }
+            }
+            is AgentChatRequest.Select -> {
+                val ref = request.workspaceRef ?: return
+                workspaceRepository.withCurrentWorkspace(ref) {
+                    if (sessionUseCase.getSessionById(request.sessionId, ref) == null) return@withCurrentWorkspace false
+                    _uiRequests.tryEmit(request)
+                }
+            }
+            is AgentChatRequest.SetDraft -> {
+                val ref = request.workspaceRef ?: return
+                workspaceRepository.withCurrentWorkspace(ref) {
+                    val sessionId = request.sessionId
+                    if (sessionId != null && sessionUseCase.getSessionById(sessionId, ref) == null) return@withCurrentWorkspace false
+                    _uiRequests.tryEmit(request)
+                }
+            }
+            is AgentChatRequest.Delete -> {
+                val ref = request.workspaceRef ?: return
+                workspaceRepository.withCurrentWorkspace(ref) {
+                    if (sessionUseCase.getSessionById(request.sessionId, ref) == null) return@withCurrentWorkspace false
+                    _uiRequests.tryEmit(request)
+                }
+            }
         }
     }
 

@@ -217,6 +217,20 @@ interface AgentMessageDao {
         SELECT m.id AS messageId, m.sessionId AS sessionId, s.title AS sessionTitle,
                s.workspacePath AS workspacePath, m.role AS role, m.content AS content, m.timestamp AS timestamp
         FROM agent_messages m JOIN chat_sessions s ON s.id = m.sessionId
+        WHERE s.workspacePath = :workspacePath AND s.backendInstanceId IS NULL AND s.workspaceId IS NULL
+          AND m.isCompacted = 0 AND m.isContextSummary = 0 AND m.isCompactionMarker = 0
+          AND m.role IN ('USER', 'ASSISTANT')
+          AND m.content LIKE '%' || :escapedQuery || '%' ESCAPE '!'
+        ORDER BY m.timestamp DESC LIMIT :limit
+        """
+    )
+    suspend fun searchLegacyWorkspace(workspacePath: String, escapedQuery: String, limit: Int): List<ChatSearchMatch>
+
+    @Query(
+        """
+        SELECT m.id AS messageId, m.sessionId AS sessionId, s.title AS sessionTitle,
+               s.workspacePath AS workspacePath, m.role AS role, m.content AS content, m.timestamp AS timestamp
+        FROM agent_messages m JOIN chat_sessions s ON s.id = m.sessionId
         WHERE s.backendInstanceId = :backendInstanceId AND s.workspaceId = :workspaceId
           AND m.isCompacted = 0 AND m.isContextSummary = 0 AND m.isCompactionMarker = 0
           AND m.role IN ('USER', 'ASSISTANT')
@@ -266,9 +280,7 @@ interface AgentMessageDao {
                m.timestamp AS timestamp
         FROM agent_messages m
         JOIN chat_sessions s ON s.id = m.sessionId
-        WHERE s.backendInstanceId IS NULL
-          AND s.workspaceId IS NULL
-          AND m.isCompacted = 0
+        WHERE m.isCompacted = 0
           AND m.isContextSummary = 0
           AND m.isCompactionMarker = 0
           AND m.role IN ('USER', 'ASSISTANT')

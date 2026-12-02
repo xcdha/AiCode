@@ -17,26 +17,60 @@ interface ChatSessionDao {
     @Query("SELECT * FROM chat_sessions WHERE workspacePath = :workspacePath AND backendInstanceId IS NULL AND workspaceId IS NULL ORDER BY isPinned DESC, updatedAt DESC")
     fun getAllSessionsByWorkspace(workspacePath: String): Flow<List<ChatSessionEntity>>
 
+    @Query("""
+        SELECT legacy.* FROM chat_sessions AS legacy
+        WHERE legacy.workspacePath = :workspacePath
+          AND legacy.backendInstanceId IS NULL AND legacy.workspaceId IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM chat_sessions AS bound
+            WHERE bound.workspacePath = :workspacePath
+              AND bound.backendInstanceId IS NOT NULL AND bound.workspaceId IS NOT NULL
+              AND (bound.backendInstanceId != :backendInstanceId OR bound.workspaceId != :workspaceId)
+          )
+        ORDER BY legacy.isPinned DESC, legacy.updatedAt DESC
+    """)
+    fun getUnambiguousLegacySessionsByWorkspace(
+        workspacePath: String, backendInstanceId: String, workspaceId: String
+    ): Flow<List<ChatSessionEntity>>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM chat_sessions WHERE workspacePath = :workspacePath AND backendInstanceId IS NOT NULL AND workspaceId IS NOT NULL AND (backendInstanceId != :backendInstanceId OR workspaceId != :workspaceId))")
+    suspend fun hasConflictingWorkspaceRef(workspacePath: String, backendInstanceId: String, workspaceId: String): Boolean
+
+    @Query("SELECT * FROM chat_sessions ORDER BY isPinned DESC, updatedAt DESC")
+    fun getAllSessionsFlow(): Flow<List<ChatSessionEntity>>
+
     @Query("SELECT * FROM chat_sessions WHERE backendInstanceId IS NULL AND workspaceId IS NULL ORDER BY isPinned DESC, updatedAt DESC")
     fun getAllStandardSessionsFlow(): Flow<List<ChatSessionEntity>>
+
+    @Query("SELECT * FROM chat_sessions WHERE workspacePath = :workspacePath AND backendInstanceId IS NULL AND workspaceId IS NULL ORDER BY isPinned DESC, updatedAt DESC")
+    fun getRootSessionsByWorkspacePath(workspacePath: String): Flow<List<ChatSessionEntity>>
+
+    @Query("SELECT * FROM chat_sessions WHERE backendInstanceId IS NULL AND workspaceId IS NULL AND workspacePath NOT IN (:workspacePaths) ORDER BY isPinned DESC, updatedAt DESC")
+    fun getUnlistedLegacySessions(workspacePaths: List<String>): Flow<List<ChatSessionEntity>>
 
     @Query("SELECT * FROM chat_sessions WHERE workspacePath IN (:workspacePaths) AND backendInstanceId IS NULL AND workspaceId IS NULL ORDER BY isPinned DESC, updatedAt DESC")
     fun getAllSessionsByWorkspaces(workspacePaths: List<String>): Flow<List<ChatSessionEntity>>
 
-    @Query("UPDATE chat_sessions SET workspacePath = :targetWorkspacePath WHERE id IN (:sessionIds) AND backendInstanceId IS NULL AND workspaceId IS NULL")
-    suspend fun updateWorkspacePathByIds(sessionIds: List<String>, targetWorkspacePath: String): Int
+    @Query("UPDATE chat_sessions SET workspacePath = :targetWorkspacePath, backendInstanceId = :backendInstanceId, workspaceId = :workspaceId WHERE id IN (:sessionIds)")
+    suspend fun updateWorkspaceIdentityByIds(
+        sessionIds: List<String>, targetWorkspacePath: String, backendInstanceId: String?, workspaceId: String?
+    ): Int
 
-    @Query("UPDATE chat_sessions SET workspacePath = :targetWorkspacePath WHERE parentId IN (:parentIds) AND backendInstanceId IS NULL AND workspaceId IS NULL")
-    suspend fun updateWorkspacePathByParents(parentIds: List<String>, targetWorkspacePath: String): Int
+    @Query("UPDATE chat_sessions SET workspacePath = :targetWorkspacePath, backendInstanceId = :backendInstanceId, workspaceId = :workspaceId WHERE parentId IN (:parentIds)")
+    suspend fun updateWorkspaceIdentityByParents(
+        parentIds: List<String>, targetWorkspacePath: String, backendInstanceId: String?, workspaceId: String?
+    ): Int
 
     /** 跨工作区迁移根会话及其派生子代理会话，保证父子归属在同一事务内同步切换。 */
     @Transaction
-    suspend fun moveSessionsToWorkspace(sessionIds: List<String>, targetWorkspacePath: String): Int {
+    suspend fun moveSessionsToWorkspace(
+        sessionIds: List<String>, targetWorkspacePath: String, backendInstanceId: String?, workspaceId: String?
+    ): Int {
         if (sessionIds.isEmpty()) return 0
         var moved = 0
         sessionIds.chunked(500).forEach { chunk ->
-            moved += updateWorkspacePathByIds(chunk, targetWorkspacePath)
-            updateWorkspacePathByParents(chunk, targetWorkspacePath)
+            moved += updateWorkspaceIdentityByIds(chunk, targetWorkspacePath, backendInstanceId, workspaceId)
+            updateWorkspaceIdentityByParents(chunk, targetWorkspacePath, backendInstanceId, workspaceId)
         }
         return moved
     }
@@ -111,6 +145,12 @@ interface ChatSessionDao {
     /** 单个会话的实时流（根会话与子会话通用）。 */
     @Query("SELECT * FROM chat_sessions WHERE id = :id")
     fun getByIdFlow(id: String): Flow<ChatSessionEntity?>
+
+    @Query("SELECT * FROM chat_sessions WHERE id = :id AND backendInstanceId = :backendInstanceId AND workspaceId = :workspaceId")
+    fun getByIdFlowAndWorkspaceRef(id: String, backendInstanceId: String, workspaceId: String): Flow<ChatSessionEntity?>
+
+    @Query("SELECT * FROM chat_sessions WHERE id = :id AND workspacePath = :workspacePath AND backendInstanceId IS NULL AND workspaceId IS NULL")
+    fun getByIdFlowAndLegacyWorkspace(id: String, workspacePath: String): Flow<ChatSessionEntity?>
 
     @Query("UPDATE chat_sessions SET title = :title WHERE id = :id")
     suspend fun updateTitle(id: String, title: String)
