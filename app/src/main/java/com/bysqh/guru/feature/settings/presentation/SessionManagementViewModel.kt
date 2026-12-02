@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bysqh.guru.core.util.FileLogger
 import com.bysqh.guru.feature.agent.data.local.dao.AgentMessageDao
+import com.bysqh.guru.feature.agent.data.local.dao.ChatSessionDao
 import com.bysqh.guru.feature.agent.domain.checkpoint.CheckpointManager
 import com.bysqh.guru.feature.agent.domain.model.ChatSession
 import com.bysqh.guru.feature.agent.domain.session.SessionSelectionStore
@@ -113,6 +114,7 @@ data class MoveSessionsOutcome(
 class SessionManagementViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val sessionUseCase: SessionUseCase,
+    private val chatSessionDao: ChatSessionDao,
     private val agentMessageDao: AgentMessageDao,
     private val workspaceRepository: WorkspaceRepository,
     private val agentRunManager: AgentRunManager,

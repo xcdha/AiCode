@@ -1803,7 +1803,9 @@ class AIAgentViewModel @Inject constructor(
         viewModelScope.launch {
             combine(_currentSessionId, _currentWorkspace, _currentWorkspaceRef) { id, ws, ref -> Triple(id, ws, ref) }
                 .collect { (id, ws, ref) ->
-                    if (id != null && ws.isNotBlank()) {
+                    if (id != null && ws.isNotBlank() && workspaceRepository.activeWorkspace()?.ref == ref &&
+                        sessionUseCase.getSessionById(id)?.belongsToWorkspace(ws, ref) == true
+                    ) {
                         sessionSelectionStore.save(id, ws, ref)
                     }
                 }
@@ -1973,7 +1975,8 @@ class AIAgentViewModel @Inject constructor(
         if (ws.isBlank()) return@launch
         val workspaceRef = _currentWorkspaceRef.value
         val curId = _currentSessionId.value
-        val reusableId = if (curId != null && sessionUseCase.isSessionEmpty(curId)) {
+        val currentSession = curId?.let { sessionUseCase.getSessionById(it) }
+        val reusableId = if (curId != null && currentSession?.belongsToWorkspace(ws, workspaceRef) == true && sessionUseCase.isSessionEmpty(curId)) {
             curId
         } else {
             emptySessionOfWorkspace(ws, workspaceRef)?.id

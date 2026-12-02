@@ -331,7 +331,7 @@ internal fun SessionManagementSectionHost(
             },
             onTogglePin = {
                 menuSession = null
-                viewModel.togglePinSession(session.id)
+                viewModel.togglePinSession(session)
             },
             onRename = {
                 menuSession = null
