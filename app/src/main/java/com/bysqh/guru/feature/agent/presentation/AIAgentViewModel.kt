@@ -1758,7 +1758,7 @@ class AIAgentViewModel @Inject constructor(
                 // Activity 被回收重建时，若原会话仍在运行，优先回到它，而不是跳去新会话。
                 val saved = sessionSelectionStore.load()
                 val savedId = saved.sessionId?.takeIf {
-                    saved.workspacePath == path && saved.workspaceRef == workspaceRef
+                    saved.workspacePath == path && (saved.workspaceRef == null || saved.workspaceRef == workspaceRef)
                 }?.takeIf { sessionId ->
                     sessionUseCase.getSessionById(sessionId)?.belongsToWorkspace(path, workspaceRef) == true
                 }

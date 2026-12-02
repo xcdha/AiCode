@@ -452,7 +452,7 @@ class PluginChatServiceTest {
         val sessionUseCase = mockk<SessionUseCase>(relaxed = true)
         coEvery { sessionUseCase.getSessionById("session-1") } returns session()
         val runManager = mockk<AgentRunManager>(relaxed = true)
-        coEvery { runManager.compactSessionAndAwait("session-1") } returns null
+        coEvery { runManager.compactSessionAndAwait("session-1", Workspace(name = "project", path = workspacePath).ref) } returns null
         val service = service(sessionUseCase = sessionUseCase, runManager = runManager)
 
         val error = runCatching {
@@ -461,7 +461,7 @@ class PluginChatServiceTest {
 
         assertTrue(error is PluginHostException)
         assertEquals("SESSION_BUSY", (error as PluginHostException).code)
-        coVerify(exactly = 1) { runManager.compactSessionAndAwait("session-1") }
+        coVerify(exactly = 1) { runManager.compactSessionAndAwait("session-1", Workspace(name = "project", path = workspacePath).ref) }
     }
 
     @Test
@@ -469,7 +469,7 @@ class PluginChatServiceTest {
         val sessionUseCase = mockk<SessionUseCase>(relaxed = true)
         coEvery { sessionUseCase.getSessionById("session-1") } returns session()
         val runManager = mockk<AgentRunManager>(relaxed = true)
-        coEvery { runManager.compactSessionAndAwait("session-1") } returns true
+        coEvery { runManager.compactSessionAndAwait("session-1", Workspace(name = "project", path = workspacePath).ref) } returns true
         val service = service(sessionUseCase = sessionUseCase, runManager = runManager)
 
         val result = service.compactSessionContext(pluginId, buildJsonObject {

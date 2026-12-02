@@ -353,7 +353,7 @@ class SessionUseCase @Inject constructor(
         val movable = sessionIds.distinct().mapNotNull { id ->
             chatSessionDao.getById(id)?.takeIf {
                 it.parentId == null && when (targetWorkspaceRef) {
-                    null -> it.workspaceRef != null || it.workspacePath != targetWorkspacePath
+                    null -> it.workspaceRef == null && it.workspacePath != targetWorkspacePath
                     else -> it.workspaceRef != targetWorkspaceRef || it.workspacePath != targetWorkspacePath
                 }
             }

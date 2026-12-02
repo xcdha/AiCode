@@ -322,24 +322,27 @@ class SessionManagementViewModel @Inject constructor(
         _selectedSessionId.value = null
     }
 
+    private fun SessionSelectionStore.Selection.belongsToWorkspace(workspace: Workspace): Boolean {
+        if (workspacePath != workspace.path) return false
+        if (workspaceRef == workspace.ref) return true
+        return workspaceRef == null && sessionId != null && allBuckets.value.any { bucket ->
+            bucket.workspace?.ref == workspace.ref && bucket.sessions.any { it.id == sessionId }
+        }
+    }
+
     fun isCurrentWorkspaceActiveSession(sessionId: String): Boolean {
-        val currentPath = workspaceRepository.current.value?.path ?: return false
+        val currentWorkspace = workspaceRepository.current.value ?: return false
         val saved = currentSelection.value
-        val currentRef = workspaceRepository.current.value?.ref ?: return false
-        return saved.workspacePath == currentPath && saved.workspaceRef == currentRef && saved.sessionId == sessionId
+        return saved.belongsToWorkspace(currentWorkspace) && saved.sessionId == sessionId
     }
 
     fun willMoveTriggerCurrentFollow(sessionIds: Collection<String>, targetBucket: WorkspaceBucket): Boolean {
         val targetWs = targetBucket.workspace ?: return false
         if (!targetWs.available) return false
         val currentWorkspace = workspaceRepository.current.value ?: return false
-        val currentWsPath = currentWorkspace.path
         if (targetWs.ref == currentWorkspace.ref) return false
         val saved = currentSelection.value
-        val currentRef = workspaceRepository.current.value?.ref ?: return false
-        val activeId = saved.sessionId?.takeIf {
-            saved.workspacePath == currentWsPath && saved.workspaceRef == currentRef
-        } ?: return false
+        val activeId = saved.sessionId?.takeIf { saved.belongsToWorkspace(currentWorkspace) } ?: return false
         return activeId in sessionIds ||
             allSessionEntities.value.any { it.id == activeId && it.parentId in sessionIds }
     }
@@ -384,11 +387,9 @@ class SessionManagementViewModel @Inject constructor(
             return@launch
         }
 
-        val currentWsPath = workspaceRepository.current.value?.path
+        val currentWorkspace = workspaceRepository.current.value
         val saved = sessionSelectionStore.load()
-        val activeId = saved.sessionId?.takeIf {
-            saved.workspacePath == currentWsPath && saved.workspaceRef == workspaceRepository.current.value?.ref
-        }
+        val activeId = saved.sessionId?.takeIf { currentWorkspace != null && saved.belongsToWorkspace(currentWorkspace) }
         val targetWs = targetBucket.workspace?.takeIf { it.available }
         val targetRef = targetBucket.identityRef
         val follows = activeId != null &&
