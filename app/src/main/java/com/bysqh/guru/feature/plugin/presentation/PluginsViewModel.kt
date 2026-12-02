@@ -43,6 +43,7 @@ import com.bysqh.guru.feature.plugin.runtime.PluginSecretStore
 import com.bysqh.guru.feature.plugin.runtime.PluginSystemService
 import com.bysqh.guru.feature.plugin.runtime.PluginEventBus
 import com.bysqh.guru.feature.plugin.runtime.PluginHookDispatcher
+import com.bysqh.guru.feature.plugin.runtime.PluginObservationEvents
 import com.bysqh.guru.feature.plugin.runtime.PluginProviderRegistrar
 import com.bysqh.guru.feature.plugin.runtime.PluginProviderService
 import com.bysqh.guru.feature.plugin.runtime.PluginRuntimeManager
@@ -159,6 +160,7 @@ class PluginsViewModel @Inject constructor(
     private val eventBus: PluginEventBus,
     private val pluginRuntimeManager: PluginRuntimeManager,
     private val pluginHookDispatcher: PluginHookDispatcher,
+    private val pluginObservations: PluginObservationEvents,
     private val pluginTerminalRunner: PluginTerminalRunner,
     private val pluginProviderRegistrar: PluginProviderRegistrar,
     private val shizukuPermissionRepository: PluginShizukuPermissionRepository,
@@ -764,6 +766,7 @@ class PluginsViewModel @Inject constructor(
             pluginRuntimeManager = pluginRuntimeManager,
             modelService = modelService,
             agentRunStateStore = agentRunStateStore,
+            pluginObservations = pluginObservations,
             hostApiDispatcher = hostApiDispatcher,
             environment = pageEnvironment,
             theme = theme,

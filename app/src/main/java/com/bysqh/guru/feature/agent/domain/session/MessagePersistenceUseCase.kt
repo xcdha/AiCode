@@ -10,6 +10,7 @@ import com.bysqh.guru.feature.agent.domain.model.CONTEXT_SUMMARY_LEGACY_PREFIX
 import com.bysqh.guru.feature.agent.domain.tool.ToolCall
 import com.bysqh.guru.feature.agent.presentation.AgentAttachment
 import com.bysqh.guru.feature.agent.presentation.MessageRole
+import com.bysqh.guru.feature.plugin.runtime.PluginObservationEvents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
@@ -113,6 +114,7 @@ class MessagePersistenceUseCase @Inject constructor(
         isCompacted: Boolean = false,
         isContextExcluded: Boolean = false
     ) {
+        val workspaceRef = pluginObservations.captureWorkspaceRef()
         agentMessageDao.insert(
             AgentMessageEntity(
                 id = id,
@@ -138,6 +140,7 @@ class MessagePersistenceUseCase @Inject constructor(
                 isContextExcluded = isContextExcluded
             )
         )
+        if (workspaceRef != null) pluginObservations.messagesChanged(sessionId, workspaceRef)
     }
 
     fun invalidateHistory(sessionId: String) {

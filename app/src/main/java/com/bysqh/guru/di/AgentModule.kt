@@ -445,6 +445,7 @@ object AgentModule {
         eventInjector: AgentEventInjector,
         fileAccess: FileAccessProvider,
         pluginHookDispatcher: com.bysqh.guru.feature.plugin.runtime.PluginHookDispatcher,
+        pluginObservations: com.bysqh.guru.feature.plugin.runtime.PluginObservationEvents,
         @ApplicationContext context: Context
     ): AgentWorkflow {
         return StatefulAgentWorkflow(
@@ -469,6 +470,7 @@ object AgentModule {
             eventInjector,
             fileAccess,
             pluginHookDispatcher,
+            pluginObservations,
             context
         )
     }

@@ -99,6 +99,7 @@ import com.bysqh.guru.feature.agent.domain.session.AgentRunStateStore
 import com.bysqh.guru.feature.agent.domain.session.SessionUseCase
 import com.bysqh.guru.feature.agent.domain.session.SessionSelectionStore
 import com.bysqh.guru.feature.agent.domain.session.MessagePersistenceUseCase
+import com.bysqh.guru.feature.plugin.runtime.PluginObservationEvents
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -201,6 +202,7 @@ class AIAgentViewModel @Inject constructor(
     private val workflowRegistry: AgentWorkflowRegistry,
     private val externalSessionStore: ExternalSessionStore,
     private val externalSessionService: ExternalSessionService,
+    private val pluginObservations: PluginObservationEvents,
     @param:ApplicationContext private val context: Context
 ) : ViewModel(), SlashCommandContext {
 
@@ -219,8 +221,10 @@ class AIAgentViewModel @Inject constructor(
     }
 
     private fun updateSelectedSessionId(sessionId: String?) {
+        val previous = _currentSessionId.value
         agentRunManager.setSelectedLocalSession(streamingAssistantOwner, sessionId)
         _currentSessionId.value = sessionId
+        if (sessionId != null) pluginObservations.sessionSelected(previous, sessionId)
     }
 
     override fun onCleared() {
@@ -1491,6 +1495,7 @@ class AIAgentViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val contextUsages: StateFlow<Map<String, AgentEvent.ContextUsage>> = agentRunManager.contextUsages
+    val rewindContextUsages = agentRunManager.rewindContextUsages
 
     val llmCallEvents: SharedFlow<LlmCallEvent> = agentRunManager.llmCallEvents
 
@@ -1867,6 +1872,7 @@ class AIAgentViewModel @Inject constructor(
         leaveExternalSessionForLocalSwitch()
         val ws = _currentWorkspace.value
         if (ws.isBlank()) return@launch
+        val workspaceRef = pluginObservations.captureWorkspaceRef()
         val curId = _currentSessionId.value
         val reusableId = if (curId != null && sessionUseCase.isSessionEmpty(curId)) {
             curId
@@ -1881,6 +1887,7 @@ class AIAgentViewModel @Inject constructor(
         // 不阻塞会话创建——MCP 环境未就绪/超时时不能卡住「新建会话」。
         mcpManager.reconnectUnconnectedAsync()
         val sid = createAndUpsertSession(ws)
+        pluginObservations.sessionCreated(sid, source = "user", workspaceRef = workspaceRef)
         updateSelectedSessionId(sid)
     }
 
@@ -1892,8 +1899,10 @@ class AIAgentViewModel @Inject constructor(
 
     fun setSessionMode(mode: AgentMode) {
         val sid = _currentSessionId.value ?: return
+        val workspaceRef = pluginObservations.captureWorkspaceRef()
         viewModelScope.launch {
-            sessionUseCase.updateMode(sid, mode.name)
+            val previous = sessionUseCase.updateMode(sid, mode.name) ?: return@launch
+            pluginObservations.modeChanged(sid, previous.name, mode.name, source = "user", workspaceRef = workspaceRef)
             // 工作期间切换：把新模式作为系统事件投递给运行中的 agent，本轮即时生效（见 StatefulAgentWorkflow）。
             // 连续切换时队列只保留最新一次，AI 只看到最终模式而非中间状态。
             // 空闲时无需投递——下一轮开轮会按新模式注入一次提醒。
@@ -1967,8 +1976,11 @@ class AIAgentViewModel @Inject constructor(
             return
         }
         val sid = _currentSessionId.value ?: return
+        agentRunManager.clearContextUsage(sid)
+        val workspaceRef = pluginObservations.captureWorkspaceRef()
         viewModelScope.launch {
-            sessionUseCase.updateProviderModel(sid, providerId, model)
+            val previous = sessionUseCase.changeProviderModel(sid, providerId, model) ?: return@launch
+            pluginObservations.modelChanged(sid, previous.providerId, previous.model, providerId, model, workspaceRef)
             agentRunManager.clearContextUsage(sid)
             // 空会话中的选择视为「新会话默认模型」，供下次新建会话沿用
             if (sessionUseCase.isSessionEmpty(sid)) {
@@ -2288,6 +2300,8 @@ class AIAgentViewModel @Inject constructor(
             history = historySnapshot,
             providerId = session.providerId,
             model = session.model,
+            workspaceId = session.workspaceId,
+            backendId = session.backendId,
             onCommittedEvent = { event ->
                 if (_activeExternalSession.value?.id != session.id) return@launchExternalTurn
                 val appended = when (event) {
@@ -2436,32 +2450,23 @@ class AIAgentViewModel @Inject constructor(
         val sessionId = _currentSessionId.value ?: return@launch
         dismissRewindMenu()
 
-        // 1. 停止当前正在运行的 Agent 任务及后续排队，清空运行态
-        agentRunManager.suspendSessionForRewind(sessionId)
-        checkpointManager.setActiveCheckpointId(sessionId, null)
+        agentRunManager.withSessionRewind(sessionId) {
+            val target = agentMessageDao.getMessageById(messageId) ?: return@withSessionRewind
+            if (target.sessionId != sessionId || target.isCompactionMarker || target.isContextSummary) return@withSessionRewind
+            checkpointManager.setActiveCheckpointId(sessionId, null)
 
-        val checkpoint = checkpointDao.getCheckpointBySessionAndMessage(sessionId, messageId)
-        val targetMsgEntity = agentMessageDao.getMessageById(messageId) ?: return@launch
-        if (targetMsgEntity.isCompactionMarker || targetMsgEntity.isContextSummary) return@launch
-        val attachments = targetMsgEntity.toUIMessage().attachments
-
-        when (option) {
-            RewindOption.RESTORE_CODE_AND_CONVERSATION -> {
+            if (option != RewindOption.RESTORE_CONVERSATION) {
+                val checkpoint = checkpointDao.getCheckpointBySessionAndMessage(sessionId, messageId)
                 if (checkpoint != null) {
                     val result = checkpointManager.restoreCodeToCheckpoint(sessionId, checkpoint.id)
                     _rewindConflicts.value = result.skipped
                 }
-                messagePersistenceUseCase.rewindConversation(sessionId, targetMsgEntity.timestamp)
-                withContext(Dispatchers.Main) { onFillPrompt(targetMsgEntity.content, attachments) }
             }
-            RewindOption.RESTORE_CONVERSATION -> {
-                messagePersistenceUseCase.rewindConversation(sessionId, targetMsgEntity.timestamp)
-                withContext(Dispatchers.Main) { onFillPrompt(targetMsgEntity.content, attachments) }
-            }
-            RewindOption.RESTORE_CODE -> {
-                if (checkpoint != null) {
-                    val result = checkpointManager.restoreCodeToCheckpoint(sessionId, checkpoint.id)
-                    _rewindConflicts.value = result.skipped
+            if (option != RewindOption.RESTORE_CODE) {
+                messagePersistenceUseCase.rewindConversation(sessionId, target.timestamp)
+                agentRunManager.estimateRewoundContext(sessionId)
+                if (_currentSessionId.value == sessionId && _activeExternalSession.value == null) {
+                    onFillPrompt(target.content, target.toUIMessage().attachments)
                 }
             }
         }

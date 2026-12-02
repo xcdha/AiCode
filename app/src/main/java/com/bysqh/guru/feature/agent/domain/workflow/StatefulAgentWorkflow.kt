@@ -64,6 +64,8 @@ import com.bysqh.guru.feature.settings.domain.model.ProviderType
 import com.bysqh.guru.feature.settings.domain.model.ModelContextPolicy
 import com.bysqh.guru.feature.settings.domain.repository.AIProviderRepository
 import com.bysqh.guru.feature.workspace.domain.FileAccessProvider
+import com.bysqh.guru.feature.plugin.runtime.PluginObservationEvents
+import com.bysqh.guru.feature.settings.domain.model.ModelMetadata
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -118,6 +120,7 @@ class StatefulAgentWorkflow @Inject constructor(
     private val eventInjector: AgentEventInjector,
     private val fileAccess: FileAccessProvider,
     private val pluginHookDispatcher: PluginHookDispatcher,
+    private val pluginObservations: PluginObservationEvents,
     @param:ApplicationContext private val appContext: Context
 ) : AgentWorkflow {
 
@@ -236,7 +239,10 @@ class StatefulAgentWorkflow @Inject constructor(
         return createStandaloneProvider(config, sessionId)
     }
 
-    private suspend fun getEffectiveProvider(context: AgentContext): AIProvider {
+    private suspend fun getEffectiveProvider(context: AgentContext): AIProvider =
+        createStandaloneProvider(resolveProviderConfig(context), context.sessionId)
+
+    private suspend fun resolveProviderConfig(context: AgentContext): AIProviderConfig {
         val turn = context.turn
         val config = if (turn?.providerId.isNullOrBlank()) {
             resolveProviderConfig(context.sessionId)
@@ -246,7 +252,16 @@ class StatefulAgentWorkflow @Inject constructor(
                 ?.copy(selectedModel = turn.model?.takeIf { it.isNotBlank() } ?: selected.effectiveModel)
         } ?: throw IllegalStateException("尚未配置 AI 供应商，请到设置中添加并选择一个")
         if (config.effectiveModel.isBlank()) throw IllegalStateException("「${config.name}」未选择模型")
-        return createStandaloneProvider(config, context.sessionId)
+        return config
+    }
+
+    override suspend fun estimateContextUsage(context: AgentContext, tools: List<AgentTool>): ContextUsageEstimate {
+        val config = resolveProviderConfig(context)
+        val metadata = modelMetadataService.resolve(config.id, config.type, config.effectiveModel)
+        val systemPrompt = runInterruptible(Dispatchers.IO) { promptProvider.build(context) }
+        val tokens = withContext(Dispatchers.Default) { ContextTokenEstimator.estimate(systemPrompt, context.history, tools) }
+        val usage = AgentEvent.ContextUsage(tokens, ModelContextPolicy.effectiveInputBudget(metadata), estimated = true)
+        return ContextUsageEstimate(config.id, config.effectiveModel, usage)
     }
 
     /**
@@ -544,10 +559,6 @@ class StatefulAgentWorkflow @Inject constructor(
         }, aiProvider.model)
         // 思考能力随模型走：每次请求刷新，切模型后档位集合立即变化（resolver 用它判断能否关闭与降级目标）。
         aiProvider.reasoningCapability = metadata.toReasoningCapability()
-        val inputBudget = ModelContextPolicy.effectiveInputBudget(metadata)
-        if (aiProvider is AnthropicAdapter) {
-            aiProvider.maxOutputTokens = ModelContextPolicy.outputReserveTokens(metadata)
-        }
         val lastAssistantIndex = currentContext.history.indexOfLast { it is AgentMessage.AssistantMessage && it.inputTokens > 0 }
         var baselineEstimate = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             ContextTokenEstimator.estimate(systemPrompt,
@@ -583,7 +594,7 @@ class StatefulAgentWorkflow @Inject constructor(
                             tools = currentTools,
                             provider = aiProvider,
                             systemPrompt = systemPrompt,
-                            inputBudget = inputBudget,
+                            modelMetadata = metadata,
                             baselineEstimate = baselineEstimate,
                             baselineUsage = baselineUsage,
                             compactionAttemptFailed = compactionAttemptFailed,
@@ -743,7 +754,7 @@ class StatefulAgentWorkflow @Inject constructor(
         tools: List<AgentTool>,
         provider: AIProvider,
         systemPrompt: String,
-        inputBudget: Int,
+        modelMetadata: ModelMetadata,
         baselineEstimate: Int,
         baselineUsage: Int,
         compactionAttemptFailed: Boolean,
@@ -755,6 +766,10 @@ class StatefulAgentWorkflow @Inject constructor(
         sendEvent: suspend (AgentEvent) -> Unit
     ): LlmCallResult {
         val compactionProvider = resolveCompactionFallbackProvider(context.sessionId) ?: provider
+        val roomSessionId = when (val turn = context.turn) {
+            null -> context.sessionId
+            else -> (turn.sessionRef as? SessionRef.Room)?.opaqueId
+        }
         var currentState = state
         var currentBaselineEstimate = baselineEstimate
         var currentBaselineUsage = baselineUsage
@@ -774,7 +789,7 @@ class StatefulAgentWorkflow @Inject constructor(
             val compaction = contextCompactor.compactIfNeeded(
                 currentState.messages,
                 compactionProvider,
-                context.sessionId.takeIf { context.turn == null },
+                roomSessionId,
                 windowProvider = provider,
                 systemPrompt = systemPrompt,
                 tools = tools,
@@ -809,6 +824,7 @@ class StatefulAgentWorkflow @Inject constructor(
             currentBaselineEstimate,
             currentBaselineUsage
         )
+        val inputBudget = ModelContextPolicy.effectiveInputBudget(modelMetadata)
         sendEvent(AgentEvent.ContextUsage(predictedInput, inputBudget, true))
         if (predictedInput >= inputBudget) {
             return LlmCallResult(
@@ -848,13 +864,24 @@ class StatefulAgentWorkflow @Inject constructor(
         try {
             val supportsVision = activeModelSupportsVision(context)
             val messagesToSend = sanitizeImagesForModel(compactedMessages, supportsVision)
-            provider.completeStream(
-                systemPrompt = systemPrompt,
-                messages = messagesToSend,
-                tools = tools,
-                reasoningEffort = context.reasoningEffort,
-                fastMode = context.fastMode
-            ).collect { stream.onChunk(it) }
+            val modelOutputLimit = provider.maxOutputTokens
+            if (provider is AnthropicAdapter) {
+                // 部分 Messages 端点会在生成前校验输入与 max_tokens 的总和。
+                val contextWindow = modelMetadata.contextTokens.takeIf { it > 0 } ?: ModelContextPolicy.DEFAULT_CONTEXT_TOKENS
+                val outputLimit = modelOutputLimit?.takeIf { it > 0 } ?: ModelContextPolicy.outputReserveTokens(modelMetadata)
+                provider.maxOutputTokens = outputLimit.coerceAtMost(contextWindow - predictedInput)
+            }
+            try {
+                provider.completeStream(
+                    systemPrompt = systemPrompt,
+                    messages = messagesToSend,
+                    tools = tools,
+                    reasoningEffort = context.reasoningEffort,
+                    fastMode = context.fastMode
+                ).collect { stream.onChunk(it) }
+            } finally {
+                if (provider is AnthropicAdapter) provider.maxOutputTokens = modelOutputLimit
+            }
             callDurationMillis = stream.durationElapsed?.toInt()
                 ?: (SystemClock.elapsedRealtime() - callStartElapsed).toInt()
             stream.flush()
@@ -872,7 +899,7 @@ class StatefulAgentWorkflow @Inject constructor(
                 val recovery = contextCompactor.compactIfNeeded(
                     currentState.messages,
                     compactionProvider,
-                    context.sessionId.takeIf { context.turn == null },
+                    roomSessionId,
                     force = true,
                     windowProvider = provider,
                     systemPrompt = systemPrompt,
@@ -962,7 +989,7 @@ class StatefulAgentWorkflow @Inject constructor(
                 val recovery = contextCompactor.compactIfNeeded(
                     currentState.messages,
                     compactionProvider,
-                    context.sessionId.takeIf { context.turn == null },
+                    roomSessionId,
                     force = true,
                     windowProvider = provider,
                     systemPrompt = systemPrompt,
@@ -1151,6 +1178,8 @@ class StatefulAgentWorkflow @Inject constructor(
             var isError = runResult.isError
             val (newContext, updated) = checkAndUpdateMode(toolCall, isError, currentContext)
             if (updated) {
+                val previousMode = currentContext.mode
+                val workspaceRef = pluginObservations.captureWorkspaceRef()
                 val reason = (toolCall.arguments["reason"] as? JsonPrimitive)?.content?.trim()
                     ?: toolCall.arguments["reason"]?.toString()?.replace("\"", "")?.trim()
                     ?: ""
@@ -1172,6 +1201,11 @@ class StatefulAgentWorkflow @Inject constructor(
                 } else {
                     currentContext = newContext
                     rawResult = appendPlanModeNotice(rawResult, buildModeSwitchNotice(newContext.mode))
+                }
+                if (!isError && hookSessionId != null) {
+                    pluginObservations.modeChanged(
+                        hookSessionId, previousMode.name, currentContext.mode.name, source = "agent", workspaceRef = workspaceRef
+                    )
                 }
             }
             if (!isError && hookSessionId != null) {

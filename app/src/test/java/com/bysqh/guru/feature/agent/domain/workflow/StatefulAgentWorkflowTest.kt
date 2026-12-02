@@ -21,22 +21,34 @@ import com.bysqh.guru.feature.settings.domain.model.AIProviderConfig
 import com.bysqh.guru.feature.settings.domain.model.ModelMetadata
 import com.bysqh.guru.feature.settings.domain.model.ProviderType
 import com.bysqh.guru.feature.settings.domain.repository.AIProviderRepository
+import com.bysqh.guru.feature.agent.data.remote.anthropic.AnthropicApi
+import com.bysqh.guru.feature.agent.data.remote.anthropic.AnthropicMessageRequest
+import com.bysqh.guru.feature.agent.domain.model.CONTEXT_COMPACTION_MARKER
+import com.bysqh.guru.feature.agent.domain.model.id
+import com.bysqh.guru.feature.agent.domain.provider.AnthropicAdapter
+import com.bysqh.guru.feature.agent.domain.provider.StreamApiException
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import okhttp3.ResponseBody
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import retrofit2.Call
+import retrofit2.Callback
+import retrofit2.Response
 
 class StatefulAgentWorkflowTest {
     private val tools = mockk<ToolRegistry>()
@@ -58,6 +70,7 @@ class StatefulAgentWorkflowTest {
     private val planApprovalManager = mockk<com.bysqh.guru.feature.agent.domain.tool.mode.PlanApprovalManager>(relaxed = true)
     private val notificationCenter = mockk<com.bysqh.guru.feature.agent.domain.notification.AgentNotificationCenter>(relaxed = true)
     private val eventInjector = mockk<com.bysqh.guru.feature.agent.domain.notification.AgentEventInjector>(relaxed = true)
+    private val observations = mockk<com.bysqh.guru.feature.plugin.runtime.PluginObservationEvents>(relaxed = true)
     private val workflow = StatefulAgentWorkflow(
         toolRegistry = tools,
         aiProviderRepository = providers,
@@ -80,6 +93,7 @@ class StatefulAgentWorkflowTest {
         eventInjector = eventInjector,
         fileAccess = mockk(relaxed = true),
         pluginHookDispatcher = hooks,
+        pluginObservations = observations,
         appContext = mockk(relaxed = true)
     )
 
@@ -122,6 +136,55 @@ class StatefulAgentWorkflowTest {
             }
         }
         return events
+    }
+
+    @Test
+    fun anthropicChatUsesModelOutputLimitWithinRemainingContext() = runTest {
+        val modelId = "claude-sonnet-5-5"
+        val modelMetadata = ModelMetadata(id = modelId, contextTokens = 1_000_000, outputTokens = 128_000)
+        coEvery { defaultSettings.getDefaultModel() } returns modelId
+        coEvery { providers.getProviderById("provider") } returns AIProviderConfig(
+            id = "provider", name = "Provider", type = ProviderType.ANTHROPIC,
+            apiKey = "test-key", baseUrl = "", defaultModel = modelId, models = listOf(modelId)
+        )
+        coEvery { metadata.resolve("provider", ProviderType.ANTHROPIC, modelId) } returns modelMetadata
+        val api = mockk<AnthropicApi>()
+        val requests = mutableListOf<AnthropicMessageRequest>()
+        val call = mockk<Call<ResponseBody>>()
+        every { call.enqueue(any()) } answers {
+            val body = """
+                data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}}
+                data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}
+                data: {"type":"message_stop"}
+            """.trimIndent().toResponseBody()
+            firstArg<Callback<ResponseBody>>().onResponse(call, Response.success(body))
+        }
+        every { api.streamMessage(any(), any(), any(), any(), capture(requests)) } returns call
+        val adapter = AnthropicAdapter(api).apply {
+            providerId = "provider"
+            apiKey = "test-key"
+            model = modelId
+            maxOutputTokens = modelMetadata.outputTokens
+        }
+        coEvery { factory.create(any(), any()) } returns adapter
+
+        val shortContext = context.copy(reasoningEffort = "high")
+        val longContext = shortContext.copy(
+            history = listOf(
+                AgentMessage.UserMessage(content = "earlier request"),
+                AgentMessage.AssistantMessage(content = "earlier reply", inputTokens = 970_000)
+            ),
+            lastInputTokens = 970_000
+        )
+        val shortEvents = collectEvents(shortContext)
+        val longEvents = collectEvents(longContext)
+        val longUsage = longEvents.filterIsInstance<AgentEvent.ContextUsage>().first()
+
+        assertEquals(listOf(128_000, 1_000_000 - longUsage.inputTokens), requests.map { it.max_tokens })
+        assertEquals(991_808, longUsage.inputBudget)
+        assertEquals(128_000, adapter.maxOutputTokens)
+        assertEquals("done", shortEvents.filterIsInstance<AgentEvent.AssistantText>().single().content)
+        assertEquals("done", longEvents.filterIsInstance<AgentEvent.AssistantText>().single().content)
     }
 
     @Test
@@ -233,6 +296,109 @@ class StatefulAgentWorkflowTest {
         assertEquals(4, stats.cacheCreationTokens)
         assertEquals(1, stats.retryCount)
     }
+
+    @Test
+    fun roomTurnPassesRoomIdToAutomaticCompactionBeforeSending() = runTest {
+        val sink = mockk<TurnPersistence>(relaxed = true)
+        val turn = compactionContext(SessionRef.Room("room-session"), sink, "汉".repeat(13_200))
+        coEvery { metadata.resolve(any(), any(), any()) } returns ModelMetadata(id = "model", contextTokens = 16_000)
+        coEvery {
+            compactor.compactIfNeeded(any(), any(), any(), false, any(), any(), any(), any(), any(), any())
+        } answers { compactedHistory(firstArg()) }
+        val requests = mutableListOf<List<AgentMessage>>()
+        every { provider.completeStream(any(), capture(requests), any(), any(), any()) } returns
+            flowOf(AIStreamChunk.Final(AIResponse("done")))
+
+        val events = collectEvents(turn)
+
+        coVerify(exactly = 1) {
+            compactor.compactIfNeeded(
+                match { it.map { message -> message.id } == listOf("old", "request") },
+                provider, "room-session", false, provider, "system", emptyList(),
+                match { it in 12_960 until 14_400 }, any(), sink
+            )
+        }
+        assertEquals(listOf("marker", "summary", "request"), requests.single().map { it.id })
+        assertEquals("done", events.filterIsInstance<AgentEvent.AssistantText>().single().content)
+    }
+
+    @Test
+    fun roomTurnPassesRoomIdToStopReasonOverflowRecovery() = runTest {
+        assertOverflowCompaction(
+            flowOf(AIStreamChunk.Final(AIResponse("", stopReason = "model_context_window_exceeded"))),
+            SessionRef.Room("room-session"), "room-session"
+        )
+    }
+
+    @Test
+    fun roomTurnPassesRoomIdToExceptionOverflowRecovery() = runTest {
+        assertOverflowCompaction(
+            flow { throw StreamApiException("context_window_exceeded", "Input too large") },
+            SessionRef.Room("room-session"), "room-session"
+        )
+    }
+
+    @Test
+    fun externalTurnPassesNullToAutomaticAndOverflowCompaction() = runTest {
+        assertOverflowCompaction(
+            flowOf(AIStreamChunk.Final(AIResponse("", stopReason = "model_context_window_exceeded"))),
+            SessionRef.External(owner = "plugin", opaqueId = "external-session"), null
+        )
+    }
+
+    private suspend fun assertOverflowCompaction(
+        firstReply: Flow<AIStreamChunk>,
+        sessionRef: SessionRef,
+        expectedRoomId: String?
+    ) {
+        val sink = mockk<TurnPersistence>(relaxed = true)
+        val runContext = compactionContext(sessionRef, sink, "earlier request")
+        coEvery {
+            compactor.compactIfNeeded(any(), any(), any(), true, any(), any(), any(), any(), any(), any())
+        } answers { compactedHistory(firstArg()) }
+        val requests = mutableListOf<List<AgentMessage>>()
+        every { provider.completeStream(any(), capture(requests), any(), any(), any()) } returnsMany listOf(
+            firstReply,
+            flowOf(AIStreamChunk.Final(AIResponse("done")))
+        )
+
+        val events = collectEvents(runContext)
+
+        coVerify(exactly = 2) {
+            compactor.compactIfNeeded(any(), provider, expectedRoomId, false, provider, "system", emptyList(), any(), any(), sink)
+        }
+        coVerify(exactly = 1) {
+            compactor.compactIfNeeded(
+                match { it.map { message -> message.id } == listOf("old", "request") },
+                provider, expectedRoomId, true, provider, "system", emptyList(), any(), any(), sink
+            )
+        }
+        assertEquals(
+            listOf(listOf("old", "request"), listOf("marker", "summary", "request")),
+            requests.map { request -> request.map { it.id } }
+        )
+        assertEquals("done", events.filterIsInstance<AgentEvent.AssistantText>().single().content)
+        assertTrue(events.none { it is AgentEvent.Failed })
+    }
+
+    private fun compactionContext(sessionRef: SessionRef, sink: TurnPersistence, oldContent: String) = context.copy(
+        sessionId = "request-scope",
+        history = listOf(AgentMessage.UserMessage(id = "old", content = oldContent)),
+        inputMessageId = "request",
+        turn = WorkflowTurnContext(
+            runId = "run", sessionRef = sessionRef, providerId = "provider", model = "model",
+            workflowState = null, permissionMode = context.mode, persistence = sink
+        )
+    )
+
+    private fun compactedHistory(messages: List<AgentMessage>) = CompactionResult(
+        listOf(
+            AgentMessage.UserMessage(id = "marker", content = CONTEXT_COMPACTION_MARKER),
+            AgentMessage.AssistantMessage(id = "summary", content = "Concise handoff"),
+            messages.last()
+        ),
+        compacted = true
+    )
 
     @Test
     fun retryAndKeySwitchKeepResponseIdWhileResettingAccumulatedContent() = runTest {
@@ -734,5 +900,10 @@ class StatefulAgentWorkflowTest {
         )
         assertTrue(finished.first { it.id == "c3" }.isError)
         assertTrue(!finished.first { it.id == "c5" }.isError)
+        io.mockk.verifyOrder {
+            observations.modeChanged("sess-1", "AUTO", "PLAN", "agent", any())
+            observations.modeChanged("sess-1", "PLAN", "AUTO", "agent", any())
+        }
+        io.mockk.verify(exactly = 1) { observations.modeChanged("sess-1", "PLAN", "AUTO", "agent", any()) }
     }
 }
