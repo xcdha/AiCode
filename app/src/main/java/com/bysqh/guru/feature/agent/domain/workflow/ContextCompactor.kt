@@ -114,7 +114,9 @@ class ContextCompactor @Inject constructor(
         val originalOutputLimit = aiProvider.maxOutputTokens
         val markerTimestamp = if (sessionId != null) messagePersistenceUseCase.nextTimestamp() else null
         val summaryTimestamp = if (sessionId != null) messagePersistenceUseCase.nextTimestamp() else null
+        var expectedContextStartAt: Long? = null
         try {
+            expectedContextStartAt = sessionId?.let { agentMessageDao.getContextStartAtForCompaction(it) }
             val expectedHistory = sessionId?.let { agentMessageDao.getCompactionCandidates(it) }
             val persistedIds = expectedHistory.orEmpty().mapTo(HashSet()) { it.id }
             if (expectedHistory != null) {
@@ -200,7 +202,8 @@ class ContextCompactor @Inject constructor(
                             content = summary, timestamp = requireNotNull(summaryTimestamp), isContextSummary = true)
                     ),
                     summaryId = summaryId,
-                    expectedHistory = requireNotNull(expectedHistory)
+                    expectedHistory = requireNotNull(expectedHistory),
+                    expectedContextStartAt = expectedContextStartAt
                 )
                 messagePersistenceUseCase.invalidateHistory(sessionId)
             } else if (persistence != null) {

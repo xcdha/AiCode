@@ -216,7 +216,7 @@ class AgentMessageDaoRewindTest {
     @Test
     fun automaticRoomCompactionPersistsMarkerSummaryAndTailForNextTurn() = runTest {
         val originalRows = seedCompactionHistory()
-        val persistence = MessagePersistenceUseCase(dao, db, com.bysqh.guru.feature.plugin.runtime.PluginObservationEvents { null })
+        val persistence = MessagePersistenceUseCase(dao, db.chatSessionDao(), db)
         val original = persistence.buildHistory(SESSION, "pending")
         assertEquals(originalRows.map { it.id }, original.map { it.id })
         val sink = mockk<TurnPersistence>(relaxed = true)
@@ -247,7 +247,7 @@ class AgentMessageDaoRewindTest {
     fun automaticRoomCompactionReplacesOlderSummaryWithoutPersistedMarker() = runTest {
         seedCompactionHistory()
         dao.insert(message("legacy-summary", 50, role = "ASSISTANT", summary = true))
-        val persistence = MessagePersistenceUseCase(dao, db, com.bysqh.guru.feature.plugin.runtime.PluginObservationEvents { null })
+        val persistence = MessagePersistenceUseCase(dao, db.chatSessionDao(), db)
         val original = persistence.buildHistory(SESSION, "pending")
         val result = compactor(persistence).compactIfNeeded(original, summaryProvider(), sessionId = SESSION)
 
@@ -260,7 +260,7 @@ class AgentMessageDaoRewindTest {
     @Test
     fun automaticRoomCompactionKeepsHistoryWhenCandidateContentChangesDuringSummary() = runTest {
         val originalRows = seedCompactionHistory()
-        val persistence = MessagePersistenceUseCase(dao, db, com.bysqh.guru.feature.plugin.runtime.PluginObservationEvents { null })
+        val persistence = MessagePersistenceUseCase(dao, db.chatSessionDao(), db)
         val original = persistence.buildHistory(SESSION, "pending")
         val editedTail = originalRows.last().copy(content = "updated request")
         val sink = mockk<TurnPersistence>(relaxed = true)
@@ -278,12 +278,59 @@ class AgentMessageDaoRewindTest {
         assertSame(original, result.messages)
         assertEquals("History changed while summarizing", events.filterIsInstance<AgentEvent.CompactionFailed>().single().reason)
         assertEquals(originalRows.dropLast(1) + editedTail, dao.getMessagesBySessionOnce(SESSION))
-        val replay = MessagePersistenceUseCase(dao, db, com.bysqh.guru.feature.plugin.runtime.PluginObservationEvents { null }).buildHistory(SESSION, "pending")
+        val replay = MessagePersistenceUseCase(dao, db.chatSessionDao(), db).buildHistory(SESSION, "pending")
         assertEquals(
             original.dropLast(1) + AgentMessage.UserMessage(id = editedTail.id, content = editedTail.content),
             replay
         )
         assertEquals(LAST_INPUT_TOKENS, db.chatSessionDao().getById(SESSION)!!.lastInputTokens)
+        coVerify(exactly = 0) { sink.publishTransientInstruction(any(), any()) }
+    }
+
+    @Test
+    fun automaticRoomCompactionSkipsHistoryResetBeforeSnapshot() = runTest {
+        seedCompactionHistory()
+        val persistence = MessagePersistenceUseCase(dao, db.chatSessionDao(), db)
+        val staleHistory = persistence.buildHistory(SESSION, "pending")
+        val resetAt = persistence.nextContextStartAt(SESSION)
+        db.chatSessionDao().updateContextStartAt(SESSION, resetAt)
+        val provider = summaryProvider()
+
+        val result = compactor(persistence).compactIfNeeded(staleHistory, provider, sessionId = SESSION, force = true)
+
+        assertFalse(result.compacted)
+        assertSame(staleHistory, result.messages)
+        assertTrue(persistence.buildHistory(SESSION, "pending").isEmpty())
+        coVerify(exactly = 0) { provider.complete(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun automaticRoomCompactionRejectsContextResetDuringSummary() = runTest {
+        val originalRows = seedCompactionHistory()
+        val persistence = MessagePersistenceUseCase(dao, db.chatSessionDao(), db)
+        val original = persistence.buildHistory(SESSION, "pending")
+        val sink = mockk<TurnPersistence>(relaxed = true)
+        val provider = summaryProvider()
+        var resetAt = 0L
+        coEvery { provider.complete(any(), any(), any(), any(), any()) } coAnswers {
+            resetAt = persistence.nextContextStartAt(SESSION)
+            db.chatSessionDao().updateContextStartAt(SESSION, resetAt)
+            AIResponse(SUMMARY, stopReason = "stop")
+        }
+        val events = mutableListOf<AgentEvent>()
+
+        val result = compactor(persistence).compactIfNeeded(
+            original, provider, sessionId = SESSION, onEvent = { events.add(it) }, persistence = sink
+        )
+
+        assertFalse(result.compacted)
+        assertSame(original, result.messages)
+        assertEquals("Session context changed while summarizing",
+            events.filterIsInstance<AgentEvent.CompactionFailed>().single().reason)
+        assertEquals(originalRows, dao.getMessagesBySessionOnce(SESSION))
+        assertEquals(resetAt, db.chatSessionDao().getById(SESSION)!!.contextStartAt)
+        assertEquals(LAST_INPUT_TOKENS, db.chatSessionDao().getById(SESSION)!!.lastInputTokens)
+        assertTrue(persistence.buildHistory(SESSION, "pending").isEmpty())
         coVerify(exactly = 0) { sink.publishTransientInstruction(any(), any()) }
     }
 

@@ -24,7 +24,8 @@ import javax.inject.Singleton
 class MessagePersistenceUseCase @Inject constructor(
     private val agentMessageDao: AgentMessageDao,
     private val chatSessionDao: ChatSessionDao,
-    private val agentDatabase: AgentDatabase
+    private val agentDatabase: AgentDatabase,
+    private val pluginObservations: PluginObservationEvents? = null
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -114,7 +115,7 @@ class MessagePersistenceUseCase @Inject constructor(
         isCompacted: Boolean = false,
         isContextExcluded: Boolean = false
     ) {
-        val workspaceRef = pluginObservations.captureWorkspaceRef()
+        val workspaceRef = pluginObservations?.captureWorkspaceRef()
         agentMessageDao.insert(
             AgentMessageEntity(
                 id = id,
@@ -140,7 +141,7 @@ class MessagePersistenceUseCase @Inject constructor(
                 isContextExcluded = isContextExcluded
             )
         )
-        if (workspaceRef != null) pluginObservations.messagesChanged(sessionId, workspaceRef)
+        if (workspaceRef != null) pluginObservations?.messagesChanged(sessionId, workspaceRef)
     }
 
     fun invalidateHistory(sessionId: String) {
