@@ -78,6 +78,8 @@ import com.bysqh.guru.feature.terminal.domain.TerminalSessionManager
 import com.bysqh.guru.feature.terminal.domain.TerminalSessionProvider
 import com.bysqh.guru.feature.terminal.domain.takeTailLines
 import com.bysqh.guru.feature.workspace.domain.FileAccessProvider
+import com.bysqh.guru.feature.workspace.data.repository.WorkspaceRepository
+import com.bysqh.guru.feature.workspace.domain.model.WorkspaceRef
 import com.bysqh.guru.feature.workspace.domain.FileEntry
 import com.bysqh.guru.feature.workspace.domain.UriPathResolver
 import com.bysqh.guru.feature.workspace.domain.WorkspacePathMapper
@@ -203,6 +205,7 @@ class AIAgentViewModel @Inject constructor(
     private val externalSessionStore: ExternalSessionStore,
     private val externalSessionService: ExternalSessionService,
     private val pluginObservations: PluginObservationEvents,
+    private val workspaceRepository: WorkspaceRepository,
     @param:ApplicationContext private val context: Context
 ) : ViewModel(), SlashCommandContext {
 
@@ -468,37 +471,82 @@ class AIAgentViewModel @Inject constructor(
         leaveExternalSessionForLocalSwitch()
     }
 
+    private fun ChatSessionEntity.belongsToWorkspace(path: String, workspaceRef: WorkspaceRef?): Boolean {
+        if (workspacePath != path) return false
+        return if (workspaceRef == null) backendInstanceId == null && workspaceId == null
+        else this.workspaceRef == null || this.workspaceRef == workspaceRef
+    }
+
+    private suspend fun claimLegacySessions(path: String, workspaceRef: WorkspaceRef) {
+        val legacy = sessionUseCase.getLegacySessionsByWorkspace(path)
+        sessionUseCase.claimLegacySessions(legacy.map { it.id }, workspaceRef)
+    }
+
+    private suspend fun workspaceSessions(path: String, workspaceRef: WorkspaceRef?, rootsOnly: Boolean): List<ChatSessionEntity> {
+        val bound = if (workspaceRef == null) {
+            if (rootsOnly) chatSessionDao.getRootSessionsByWorkspaceOnce(path) else chatSessionDao.getAllSessionsByWorkspaceOnce(path)
+        } else if (rootsOnly) {
+            chatSessionDao.getRootSessionsByWorkspaceRefOnce(workspaceRef.backendInstanceId, workspaceRef.workspaceId)
+        } else {
+            chatSessionDao.getAllSessionsByWorkspaceRefOnce(workspaceRef.backendInstanceId, workspaceRef.workspaceId)
+        }
+        val legacy = if (workspaceRef == null) emptyList() else sessionUseCase.getLegacySessionsByWorkspace(path)
+            .let { rows -> if (rootsOnly) rows.filter { it.parentId == null } else rows }
+        return mergeWorkspaceSessions(bound, legacy).let { rows -> if (rootsOnly) rows.filter { it.parentId == null } else rows }
+    }
+
+    private suspend fun firstSessionOfWorkspace(path: String, workspaceRef: WorkspaceRef?): ChatSessionEntity? =
+        workspaceSessions(path, workspaceRef, rootsOnly = true).firstOrNull()
+
+    private suspend fun mostRecentSessionOfWorkspace(path: String, workspaceRef: WorkspaceRef?): ChatSessionEntity? =
+        workspaceSessions(path, workspaceRef, rootsOnly = true).maxByOrNull { it.updatedAt }
+
+    private suspend fun emptySessionOfWorkspace(path: String, workspaceRef: WorkspaceRef?): ChatSessionEntity? {
+        for (session in workspaceSessions(path, workspaceRef, rootsOnly = true)) {
+            if (sessionUseCase.isSessionEmpty(session.id)) return session
+        }
+        return null
+    }
+
+    private suspend fun recycleEmptySessions(path: String, workspaceRef: WorkspaceRef?, keepId: String?) {
+        workspaceSessions(path, workspaceRef, rootsOnly = true).forEach { session ->
+            if (session.id != keepId && sessionUseCase.isSessionEmpty(session.id)) sessionUseCase.deleteSession(session.id)
+        }
+    }
+
     /** 若当前选中的本地会话已在会话管理页被删除或移走，切到当前工作区其余会话或补建空会话。 */
     fun ensureCurrentSessionStillInWorkspace() = viewModelScope.launch {
         if (_activeExternalSession.value != null) return@launch
         val ws = _currentWorkspace.value
         if (ws.isBlank()) return@launch
         val curId = _currentSessionId.value
+        val workspaceRef = _currentWorkspaceRef.value
         val cur = curId?.let { sessionUseCase.getSessionById(it) }
-        if (cur != null && cur.workspacePath == ws) return@launch
-        val nextId = sessionUseCase.getFirstSessionOfWorkspace(ws)?.id ?: createAndUpsertSession(ws)
+        if (cur != null && cur.belongsToWorkspace(ws, workspaceRef)) return@launch
+        val nextId = firstSessionOfWorkspace(ws, workspaceRef)?.id ?: createAndUpsertSession(ws, workspaceRef)
         updateSelectedSessionId(nextId)
     }
 
     private val _currentWorkspace = MutableStateFlow<String>("")
+    private val _currentWorkspaceRef = MutableStateFlow<WorkspaceRef?>(null)
 
-    fun setWorkspace(path: String) {
-        if (path.isBlank() || _currentWorkspace.value == path) return
+    fun setWorkspace(path: String, workspaceRef: WorkspaceRef? = workspaceRepository.activeWorkspace()?.takeIf { it.path == path }?.ref) {
+        if (path.isBlank() || (_currentWorkspace.value == path && _currentWorkspaceRef.value == workspaceRef)) return
         _isLoadingSessions.value = true
         _currentWorkspace.value = path
+        _currentWorkspaceRef.value = workspaceRef
+        if (workspaceRef != null) viewModelScope.launch(Dispatchers.IO) { claimLegacySessions(path, workspaceRef) }
         // 展开状态、目录缓存与整树重读由 browseScopeFlow 的收集方按新工作区统一重置（见 init）。
         // 搜索限定当前工作区，切区后旧结果无意义，一并清空。
         _chatSearchQuery.value = ""
     }
 
-    val sessions: StateFlow<List<ChatSession>> = _currentWorkspace
-        .flatMapLatest { path ->
+    val sessions: StateFlow<List<ChatSession>> = combine(_currentWorkspace, _currentWorkspaceRef) { path, ref -> path to ref }
+        .flatMapLatest { (path, ref) ->
             if (path.isBlank()) flowOf(emptyList())
-            else chatSessionDao.getRootSessionsByWorkspace(path)
-                .map { list -> list.map { it.toDomain() } }
-                .onEach {
-                    if (_currentWorkspace.value == path) _isLoadingSessions.value = false
-                }
+            else (if (ref == null) chatSessionDao.getRootSessionsByWorkspace(path) else
+                sessionUseCase.getRootSessionsOfWorkspace(ref)).map { list -> list.map { it.toDomain() } }
+                .onEach { if (_currentWorkspace.value == path && _currentWorkspaceRef.value == ref) _isLoadingSessions.value = false }
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -506,12 +554,12 @@ class AIAgentViewModel @Inject constructor(
      * 所有根会话的子代理，按父会话 id 分组，供侧边栏会话行就地展开。
      * 用全量查询而非逐行惰加载：同一张表一次读完，避开每展开一行开一个 Flow 的订阅风暴。
      */
-    val subSessionsByParent: StateFlow<Map<String, List<ChatSession>>> = _currentWorkspace
-        .flatMapLatest { path ->
+    val subSessionsByParent: StateFlow<Map<String, List<ChatSession>>> = combine(_currentWorkspace, _currentWorkspaceRef) { path, ref -> path to ref }
+        .flatMapLatest { (path, ref) ->
             if (path.isBlank()) flowOf(emptyMap())
-            else chatSessionDao.getAllSessionsByWorkspace(path).map { list ->
-                list.filter { it.parentId != null }
-                    .groupBy({ it.parentId!! }, { it.toDomain() })
+            else (if (ref == null) chatSessionDao.getAllSessionsByWorkspace(path) else
+                sessionUseCase.getSessionsOfWorkspace(ref)).map { list ->
+                list.filter { it.parentId != null }.groupBy({ it.parentId!! }, { it.toDomain() })
             }
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
@@ -529,9 +577,9 @@ class AIAgentViewModel @Inject constructor(
      * 查询走 IO 调度器，避免 LIKE 全表扫描卡住主线程。
      */
     val chatSearchState: StateFlow<ChatSearchState> =
-        combine(_currentWorkspace, _chatSearchQuery) { ws, q -> ws to q }
+        combine(_currentWorkspace, _currentWorkspaceRef, _chatSearchQuery) { workspace, ref, query -> Triple(workspace, ref, query) }
             .debounce(chatSearchDebounceMs)
-            .flatMapLatest { (workspace, query) ->
+            .flatMapLatest { (workspace, workspaceRef, query) ->
                 val keyword = query.trim()
                 if (workspace.isBlank() || keyword.isEmpty()) {
                     flowOf(ChatSearchState(query = query))
@@ -539,11 +587,16 @@ class AIAgentViewModel @Inject constructor(
                     flow {
                         emit(ChatSearchState(query = query, loading = true))
                         val hits = withContext(Dispatchers.IO) {
-                            agentMessageDao.searchInWorkspace(
-                                workspace,
-                                escapeLike(keyword),
-                                chatSearchLimit
-                            ).map { m ->
+                            val escaped = escapeLike(keyword)
+                            val matches = buildList {
+                                addAll(agentMessageDao.searchInWorkspace(workspace, escaped, chatSearchLimit))
+                                workspaceRef?.let { ref ->
+                                    addAll(agentMessageDao.searchInWorkspaceRef(
+                                        ref.backendInstanceId, ref.workspaceId, escaped, chatSearchLimit
+                                    ))
+                                }
+                            }.distinctBy { it.messageId }.sortedByDescending { it.timestamp }.take(chatSearchLimit)
+                            matches.map { m ->
                                 ChatSearchHit(
                                     sessionId = m.sessionId,
                                     sessionTitle = m.sessionTitle,
@@ -1660,7 +1713,8 @@ class AIAgentViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            _currentWorkspace.collectLatest { path ->
+            combine(_currentWorkspace, _currentWorkspaceRef) { path, ref -> path to ref }
+                .collectLatest { (path, workspaceRef) ->
                 if (path.isBlank()) return@collectLatest
                 _activeExternalSession.value = null
                 externalLoadJob?.cancel()
@@ -1668,14 +1722,19 @@ class AIAgentViewModel @Inject constructor(
                 if (pending != null) {
                     pendingFollowSession = null
                 }
-                val recent = sessionUseCase.getMostRecentSessionOfWorkspace(path)
+                if (workspaceRef != null) claimLegacySessions(path, workspaceRef)
+                val recent = mostRecentSessionOfWorkspace(path, workspaceRef)
                 // Activity 被回收重建时，若原会话仍在运行，优先回到它，而不是跳去新会话。
                 val saved = sessionSelectionStore.load()
                 val savedId = saved.first?.takeIf { saved.second == path }?.takeIf {
-                    sessionUseCase.getSessionById(it) != null
+                    sessionUseCase.getSessionById(it)?.let { session ->
+                        session.workspacePath == path && session.belongsToWorkspace(path, workspaceRef)
+                    } == true
                 }
                 val pendingSessionId = pending?.second?.takeIf {
-                    sessionUseCase.getSessionById(it)?.workspacePath == path
+                    sessionUseCase.getSessionById(it)?.let { session ->
+                        session.belongsToWorkspace(path, workspaceRef)
+                    } == true
                 }
                 val restoreSavedSession = restoreSavedSessionOnInitialWorkspace
                 restoreSavedSessionOnInitialWorkspace = false
@@ -1698,13 +1757,13 @@ class AIAgentViewModel @Inject constructor(
                     recentSessionId = recent?.id,
                     emptyRecentSessionId = emptyRecentSessionId,
                     startupSessionMode = startupSessionMode
-                ) ?: createAndUpsertSession(path)
+                ) ?: createAndUpsertSession(path, workspaceRef)
                 updateSelectedSessionId(targetId)
 
                 // 异步回收多余的空会话（保留当前 targetId），在后台执行，不卡主线程与首帧渲染。
                 if (recent != null) {
                     launch(Dispatchers.IO) {
-                        sessionUseCase.recycleEmptySessions(path, keepId = targetId)
+                        recycleEmptySessions(path, workspaceRef, keepId = targetId)
                     }
                 }
             }
@@ -1872,12 +1931,12 @@ class AIAgentViewModel @Inject constructor(
         leaveExternalSessionForLocalSwitch()
         val ws = _currentWorkspace.value
         if (ws.isBlank()) return@launch
-        val workspaceRef = pluginObservations.captureWorkspaceRef()
+        val workspaceRef = _currentWorkspaceRef.value
         val curId = _currentSessionId.value
         val reusableId = if (curId != null && sessionUseCase.isSessionEmpty(curId)) {
             curId
         } else {
-            sessionUseCase.getEmptySessionOfWorkspace(ws)?.id
+            emptySessionOfWorkspace(ws, workspaceRef)?.id
         }
         if (reusableId != null) {
             updateSelectedSessionId(reusableId)
@@ -1886,7 +1945,7 @@ class AIAgentViewModel @Inject constructor(
         // 新会话时异步重连未连接的 MCP server，让 manageMcp 新增的配置真正生效；
         // 不阻塞会话创建——MCP 环境未就绪/超时时不能卡住「新建会话」。
         mcpManager.reconnectUnconnectedAsync()
-        val sid = createAndUpsertSession(ws)
+        val sid = createAndUpsertSession(ws, workspaceRef)
         pluginObservations.sessionCreated(sid, source = "user", workspaceRef = workspaceRef)
         updateSelectedSessionId(sid)
     }
@@ -2370,11 +2429,12 @@ class AIAgentViewModel @Inject constructor(
             if (ws.isBlank()) {
                 updateSelectedSessionId(null)
             } else {
-                val remaining = sessionUseCase.getFirstSessionOfWorkspace(ws)
+                val workspaceRef = _currentWorkspaceRef.value
+                val remaining = firstSessionOfWorkspace(ws, workspaceRef)
                 if (remaining != null) {
                     updateSelectedSessionId(remaining.id)
                 } else {
-                    updateSelectedSessionId(createAndUpsertSession(ws))
+                    updateSelectedSessionId(createAndUpsertSession(ws, workspaceRef))
                 }
             }
         }
@@ -2398,11 +2458,12 @@ class AIAgentViewModel @Inject constructor(
             if (ws.isBlank()) {
                 updateSelectedSessionId(null)
             } else {
-                val remaining = sessionUseCase.getFirstSessionOfWorkspace(ws)
+                val workspaceRef = _currentWorkspaceRef.value
+                val remaining = firstSessionOfWorkspace(ws, workspaceRef)
                 if (remaining != null) {
                     updateSelectedSessionId(remaining.id)
                 } else {
-                    updateSelectedSessionId(createAndUpsertSession(ws))
+                    updateSelectedSessionId(createAndUpsertSession(ws, workspaceRef))
                 }
             }
         }
@@ -2502,14 +2563,15 @@ class AIAgentViewModel @Inject constructor(
         _currentSessionId.value?.let { return it }
         val ws = _currentWorkspace.value
         if (ws.isBlank()) return ""
-        val id = sessionUseCase.getFirstSessionOfWorkspace(ws)?.id ?: createAndUpsertSession(ws)
+        val workspaceRef = _currentWorkspaceRef.value
+        val id = firstSessionOfWorkspace(ws, workspaceRef)?.id ?: createAndUpsertSession(ws, workspaceRef)
         updateSelectedSessionId(id)
         return id
     }
 
     /** 新建会话并落库，返回 id。 */
-    private suspend fun createAndUpsertSession(workspacePath: String): String {
-        val s = createSession(workspacePath)
+    private suspend fun createAndUpsertSession(workspacePath: String, workspaceRef: WorkspaceRef? = _currentWorkspaceRef.value): String {
+        val s = createSession(workspacePath, workspaceRef)
         sessionUseCase.upsertSession(s)
         return s.id
     }
@@ -2518,7 +2580,7 @@ class AIAgentViewModel @Inject constructor(
      * 创建新会话并按「新会话默认模型」绑定 provider/model；未设置默认时回退全局 active provider。
      * 所有新建会话的入口（冷启动、新建、删除兜底、ensureSession）都走这里。
      */
-    private suspend fun createSession(workspacePath: String): ChatSessionEntity {
+    private suspend fun createSession(workspacePath: String, workspaceRef: WorkspaceRef? = _currentWorkspaceRef.value): ChatSessionEntity {
         val providerId = defaultModelSettingsRepository.getDefaultProviderId().takeIf { it.isNotBlank() }
         val model = defaultModelSettingsRepository.getDefaultModel().takeIf { it.isNotBlank() }
         val effort = if (providerId != null && model != null) {
@@ -2526,7 +2588,13 @@ class AIAgentViewModel @Inject constructor(
         } else {
             ReasoningEffort.MEDIUM.name
         }
-        return sessionUseCase.newSessionEntity(
+        return if (workspaceRef == null) sessionUseCase.newSessionEntity(
+            workspacePath = workspacePath,
+            providerId = providerId,
+            model = model,
+            reasoningEffort = effort
+        ) else sessionUseCase.newSessionEntity(
+            workspaceRef = workspaceRef,
             workspacePath = workspacePath,
             providerId = providerId,
             model = model,
@@ -2621,6 +2689,13 @@ class AIAgentViewModel @Inject constructor(
     }
 
 }
+
+private fun mergeWorkspaceSessions(
+    bound: List<ChatSessionEntity>,
+    legacy: List<ChatSessionEntity>
+): List<ChatSessionEntity> = (bound + legacy)
+    .distinctBy { it.id }
+    .sortedWith(compareByDescending<ChatSessionEntity> { it.isPinned }.thenByDescending { it.updatedAt })
 
 internal fun resolveStartupSessionId(
     pendingSessionId: String?,

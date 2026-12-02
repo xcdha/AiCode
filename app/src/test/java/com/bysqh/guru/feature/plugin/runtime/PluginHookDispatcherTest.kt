@@ -139,14 +139,15 @@ class PluginHookDispatcherTest {
         runCurrent()
 
         assertEquals(
-            listOf("chat.session.selected", "workspace.changed", "chat.session.selected", "app.foreground.changed"),
+            listOf("chat.session.selected", "workspace.changed", "app.foreground.changed"),
             events.map { it.name }
         )
         assertEquals(a.ref, events[0].workspaceRef)
         assertEquals(setOf("previousWorkspaceKey", "workspaceKey", "backendId"), events[1].payload.keys)
         assertTrue(!events[1].payload.toString().contains(a.path))
+        // The delayed selection event for A is stale after B becomes active, and s1 remains bound to A.
         assertEquals(b.ref, events[2].workspaceRef)
-        assertEquals(JsonPrimitive(true), events[3].payload["isForeground"])
+        assertEquals(JsonPrimitive(true), events[2].payload["isForeground"])
     }
 
     @Test

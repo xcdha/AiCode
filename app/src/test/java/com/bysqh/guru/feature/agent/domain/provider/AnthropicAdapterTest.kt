@@ -169,17 +169,25 @@ class AnthropicAdapterTest {
     }
 
     @Test
-    fun max_tokens_leaves_room_for_content_above_thinking_budget() = runTest {
+    fun max_tokens_and_legacy_thinking_budget_respectRemainingOutputCap() = runTest {
         val api = FakeApi(response())
-        // 元数据上限比思考预算还小时不能直接用：max_tokens 必须大于 budget_tokens，否则服务端 400。
-        adapter(api, maxOutput = 2048).complete(
-            "sys",
-            listOf(AgentMessage.UserMessage(content = "hi")),
-            reasoningEffort = "high"
-        )
+        adapter(api, maxOutput = 10_000).apply { model = "claude-3-7-sonnet-20250219" }
+            .complete("sys", listOf(AgentMessage.UserMessage(content = "hi")), reasoningEffort = "high")
 
-        assertEquals(8192, api.lastRequest?.thinking?.budget_tokens)
-        assertEquals(8192 + 4096, api.lastRequest?.max_tokens)
+        assertEquals(5_904, api.lastRequest?.thinking?.budget_tokens)
+        assertEquals(10_000, api.lastRequest?.max_tokens)
+    }
+
+    @Test
+    fun legacyThinkingBudgetSignalsOverflowWhenRemainingOutputCannotFitMinimums() = runTest {
+        val api = FakeApi(response())
+        val error = runCatching {
+            adapter(api, maxOutput = 5_000).apply { model = "claude-3-7-sonnet-20250219" }
+                .complete("sys", listOf(AgentMessage.UserMessage(content = "hi")), reasoningEffort = "high")
+        }.exceptionOrNull()
+
+        assertEquals("context_window_exceeded", (error as StreamApiException).code)
+        assertNull(api.lastRequest)
     }
 
     @Test

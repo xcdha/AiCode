@@ -123,6 +123,7 @@ class PluginChatService @Inject constructor(
             ReasoningEffort.MEDIUM.name
         }
         val session = sessionUseCase.newSessionEntity(
+            workspaceRef = workspace.ref,
             workspacePath = workspace.path,
             providerId = providerId,
             model = model,

@@ -138,6 +138,7 @@ class PluginChatServiceTest {
         val sessionUseCase = mockk<SessionUseCase>(relaxed = true)
         every {
             sessionUseCase.newSessionEntity(
+                Workspace(name = "project", path = workspacePath).ref,
                 workspacePath,
                 "provider",
                 "model",
@@ -157,7 +158,11 @@ class PluginChatServiceTest {
         assertEquals("New Chat", created["title"]!!.jsonPrimitive.content)
         assertEquals("plan", created["mode"]!!.jsonPrimitive.content)
         coVerify {
-            sessionUseCase.upsertSession(match { it.workspacePath == workspacePath && it.mode == AgentMode.PLAN.name })
+            sessionUseCase.upsertSession(match {
+                it.workspacePath == workspacePath &&
+                    it.workspaceRef == Workspace(name = "project", path = workspacePath).ref &&
+                    it.mode == AgentMode.PLAN.name
+            })
         }
         verify(exactly = 1) { observations.sessionCreated("session-1", "plugin", Workspace("project", workspacePath).ref) }
     }
