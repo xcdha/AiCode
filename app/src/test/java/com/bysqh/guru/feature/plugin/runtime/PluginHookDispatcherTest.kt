@@ -145,8 +145,9 @@ class PluginHookDispatcherTest {
         assertEquals(a.ref, events[0].workspaceRef)
         assertEquals(setOf("previousWorkspaceKey", "workspaceKey", "backendId"), events[1].payload.keys)
         assertTrue(!events[1].payload.toString().contains(a.path))
-        // The delayed selection event for A is stale after B becomes active, and s1 remains bound to A.
-        assertEquals(b.ref, events[2].workspaceRef)
+        assertEquals(b.ref, events[1].workspaceRef)
+        // The delayed selection event for A is stale after B becomes active; foreground transitions are page-wide.
+        assertEquals(null, events[2].workspaceRef)
         assertEquals(JsonPrimitive(true), events[2].payload["isForeground"])
     }
 

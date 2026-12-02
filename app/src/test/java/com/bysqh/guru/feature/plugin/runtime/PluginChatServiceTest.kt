@@ -136,15 +136,19 @@ class PluginChatServiceTest {
     @Test
     fun createSession_usesCurrentWorkspaceAndDefaultModel() = runTest {
         val sessionUseCase = mockk<SessionUseCase>(relaxed = true)
+        val workspaceRef = Workspace(name = "project", path = workspacePath).ref
         every {
             sessionUseCase.newSessionEntity(
-                Workspace(name = "project", path = workspacePath).ref,
+                workspaceRef,
                 workspacePath,
                 "provider",
                 "model",
                 "high"
             )
-        } returns session()
+        } returns session().copy(
+            backendInstanceId = workspaceRef.backendInstanceId,
+            workspaceId = workspaceRef.workspaceId
+        )
         val observations = mockk<PluginObservationEvents>(relaxed = true)
         var committed = false
         coEvery { sessionUseCase.upsertSession(any()) } coAnswers { committed = true }
@@ -160,11 +164,11 @@ class PluginChatServiceTest {
         coVerify {
             sessionUseCase.upsertSession(match {
                 it.workspacePath == workspacePath &&
-                    it.workspaceRef == Workspace(name = "project", path = workspacePath).ref &&
+                    it.workspaceRef == workspaceRef &&
                     it.mode == AgentMode.PLAN.name
             })
         }
-        verify(exactly = 1) { observations.sessionCreated("session-1", "plugin", Workspace("project", workspacePath).ref) }
+        verify(exactly = 1) { observations.sessionCreated("session-1", "plugin", workspaceRef) }
     }
 
     @Test
