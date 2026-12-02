@@ -61,8 +61,15 @@ interface AgentMessageDao {
     @Query("DELETE FROM agent_messages WHERE sessionId = :sessionId")
     suspend fun deleteBySession(sessionId: String)
 
-    @Query("UPDATE agent_messages SET isCompacted = 1, compactedBySummaryId = :summaryId WHERE sessionId = :sessionId AND id IN (:headIds) AND isContextExcluded = 0")
-    suspend fun markMessagesCompactedByIds(sessionId: String, headIds: List<String>, summaryId: String)
+    @Query("SELECT m.* FROM agent_messages AS m INNER JOIN chat_sessions AS s ON s.id = m.sessionId WHERE m.sessionId = :sessionId AND m.isCompacted = 0 AND m.isContextExcluded = 0 AND (s.contextStartAt <= 0 OR m.timestamp >= s.contextStartAt) ORDER BY m.timestamp ASC, m.id ASC")
+    suspend fun getCompactionCandidates(sessionId: String): List<AgentMessageEntity>
+
+    /** Session context generation; a context reset must invalidate an in-flight compaction snapshot. */
+    @Query("SELECT contextStartAt FROM chat_sessions WHERE id = :sessionId")
+    suspend fun getContextStartAtForCompaction(sessionId: String): Long?
+
+    @Query("UPDATE agent_messages SET isCompacted = 1, compactedBySummaryId = :summaryId WHERE sessionId = :sessionId AND id IN (:headIds) AND isCompacted = 0 AND isContextExcluded = 0")
+    suspend fun markMessagesCompactedByIds(sessionId: String, headIds: List<String>, summaryId: String): Int
 
     @Query("UPDATE chat_sessions SET lastInputTokens = 0 WHERE id = :sessionId")
     suspend fun resetLastInputTokens(sessionId: String)
@@ -72,10 +79,17 @@ interface AgentMessageDao {
         sessionId: String,
         headIds: List<String>,
         messages: List<AgentMessageEntity>,
-        summaryId: String
+        summaryId: String,
+        expectedHistory: List<AgentMessageEntity>,
+        expectedContextStartAt: Long?
     ) {
-        headIds.chunked(900).forEach { ids ->
-            markMessagesCompactedByIds(sessionId, ids, summaryId)
+        val currentContextStartAt = getContextStartAtForCompaction(sessionId)
+        check(currentContextStartAt != null && currentContextStartAt == expectedContextStartAt) {
+            "Session context changed while summarizing"
+        }
+        check(getCompactionCandidates(sessionId) == expectedHistory) { "History changed while summarizing" }
+        for (ids in headIds.chunked(900)) {
+            check(markMessagesCompactedByIds(sessionId, ids, summaryId) == ids.size) { "Compaction candidates changed" }
         }
         insertAll(messages)
         resetLastInputTokens(sessionId)
@@ -198,6 +212,36 @@ interface AgentMessageDao {
     )
     suspend fun searchInWorkspace(workspacePath: String, escapedQuery: String, limit: Int): List<ChatSearchMatch>
 
+    @Query(
+        """
+        SELECT m.id AS messageId, m.sessionId AS sessionId, s.title AS sessionTitle,
+               s.workspacePath AS workspacePath, m.role AS role, m.content AS content, m.timestamp AS timestamp
+        FROM agent_messages m JOIN chat_sessions s ON s.id = m.sessionId
+        WHERE s.workspacePath = :workspacePath AND s.backendInstanceId IS NULL AND s.workspaceId IS NULL
+          AND m.isCompacted = 0 AND m.isContextSummary = 0 AND m.isCompactionMarker = 0
+          AND m.role IN ('USER', 'ASSISTANT')
+          AND m.content LIKE '%' || :escapedQuery || '%' ESCAPE '!'
+        ORDER BY m.timestamp DESC LIMIT :limit
+        """
+    )
+    suspend fun searchLegacyWorkspace(workspacePath: String, escapedQuery: String, limit: Int): List<ChatSearchMatch>
+
+    @Query(
+        """
+        SELECT m.id AS messageId, m.sessionId AS sessionId, s.title AS sessionTitle,
+               s.workspacePath AS workspacePath, m.role AS role, m.content AS content, m.timestamp AS timestamp
+        FROM agent_messages m JOIN chat_sessions s ON s.id = m.sessionId
+        WHERE s.backendInstanceId = :backendInstanceId AND s.workspaceId = :workspaceId
+          AND m.isCompacted = 0 AND m.isContextSummary = 0 AND m.isCompactionMarker = 0
+          AND m.role IN ('USER', 'ASSISTANT')
+          AND m.content LIKE '%' || :escapedQuery || '%' ESCAPE '!'
+        ORDER BY m.timestamp DESC LIMIT :limit
+        """
+    )
+    suspend fun searchInWorkspaceRef(
+        backendInstanceId: String, workspaceId: String, escapedQuery: String, limit: Int
+    ): List<ChatSearchMatch>
+
     /** 跨多个工作区搜索聊天记录，供「全部工作区」侧栏视图检索。 */
     @Query(
         """
@@ -236,9 +280,7 @@ interface AgentMessageDao {
                m.timestamp AS timestamp
         FROM agent_messages m
         JOIN chat_sessions s ON s.id = m.sessionId
-        WHERE s.backendInstanceId IS NULL
-          AND s.workspaceId IS NULL
-          AND m.isCompacted = 0
+        WHERE m.isCompacted = 0
           AND m.isContextSummary = 0
           AND m.isCompactionMarker = 0
           AND m.role IN ('USER', 'ASSISTANT')

@@ -135,8 +135,15 @@ jobs:
 
       - name: Verify signature
         run: |
-          set -e
-          apksigner verify --print-certs dist/*.apk | grep -E "SHA-256 digest" | head -1
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -maxdepth 2 -type f -name apksigner -perm /111 | sort -V | tail -1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::未找到 Android SDK build-tools 下的 apksigner"
+            find "$SDK_ROOT/build-tools" -maxdepth 2 -type f -name apksigner -print 2>/dev/null || true
+            exit 1
+          fi
+          "$APKSIGNER" verify --print-certs dist/*.apk | grep -E "SHA-256 digest" | head -1
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

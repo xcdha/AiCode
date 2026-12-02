@@ -1,6 +1,7 @@
 package com.bysqh.guru.feature.agent.domain.tool.question
 
 import com.bysqh.guru.feature.agent.domain.tool.ToolResult
+import com.bysqh.guru.feature.plugin.runtime.PluginObservationEvents
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -22,7 +23,7 @@ class AskUserQuestionToolTest {
 
     @Before
     fun setUp() {
-        manager = AskUserQuestionManager()
+        manager = AskUserQuestionManager(PluginObservationEvents { null })
         tool = AskUserQuestionTool(manager)
     }
 

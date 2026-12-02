@@ -151,6 +151,26 @@ class SessionUseCaseMoveTest {
     }
 
     @Test
+    fun buildWorkspaceBucketsSeparatesSamePathByWorkspaceRefAndKeepsAmbiguousLegacyUnassigned() {
+        val first = Workspace(name = "first", path = wsA, id = "same-id", instanceId = "backend-a")
+        val second = first.copy(name = "second", instanceId = "backend-b")
+        val firstSession = useCase.newSessionEntity(first.ref, wsA).copy(id = "first-session").toDomain()
+        val secondSession = useCase.newSessionEntity(second.ref, wsA).copy(id = "second-session").toDomain()
+        val legacySession = useCase.newSessionEntity(wsA).copy(id = "legacy-session").toDomain()
+
+        val buckets = buildWorkspaceBuckets(
+            workspaces = listOf(first, second),
+            currentWorkspace = first,
+            rootSessions = listOf(firstSession, secondSession, legacySession),
+            projectsRootPath = "/data/projects"
+        )
+
+        assertEquals(listOf("first-session"), buckets.first { it.workspace?.ref == first.ref }.sessions.map { it.id })
+        assertEquals(listOf("second-session"), buckets.first { it.workspace?.ref == second.ref }.sessions.map { it.id })
+        assertEquals(listOf("legacy-session"), buckets.single { it.name.startsWith("未归属 · ") }.sessions.map { it.id })
+    }
+
+    @Test
     fun buildWorkspaceBucketsOrdersCurrentAndClassifiesOfflineRemote() {
         val projectsRoot = "/data/user/0/com.bysqh.guru/files/projects"
         val currentWs = Workspace(name = "alpha", path = "$projectsRoot/alpha", type = WorkspaceType.INTERNAL)

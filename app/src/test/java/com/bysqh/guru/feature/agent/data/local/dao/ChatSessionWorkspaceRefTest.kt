@@ -8,6 +8,7 @@ import com.bysqh.guru.feature.agent.data.local.entity.AgentMessageEntity
 import com.bysqh.guru.feature.agent.data.local.entity.ChatSessionEntity
 import com.bysqh.guru.feature.agent.domain.session.SessionUseCase
 import com.bysqh.guru.feature.workspace.domain.model.WorkspaceRef
+import com.bysqh.guru.feature.agent.domain.model.AgentMode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -75,6 +76,66 @@ class ChatSessionWorkspaceRefTest {
     }
 
     @Test
+    fun unambiguousLegacySessionsRemainVisibleUntilClaimedAndNeverCrossBoundBackend() = runTest {
+        val legacy = useCase.newSessionEntity(path).copy(id = "legacy")
+        sessions.upsertAll(listOf(legacy))
+
+        assertEquals(listOf(legacy), useCase.getUnambiguousLegacySessionsOfWorkspace(path, first).first())
+        assertEquals(1, useCase.claimLegacySessions(listOf(legacy.id), first))
+        assertEquals(first, sessions.getById(legacy.id)?.workspaceRef)
+        assertTrue(useCase.getUnambiguousLegacySessionsOfWorkspace(path, second).first().isEmpty())
+        assertTrue(useCase.getSessionsOfWorkspace(second).first().isEmpty())
+    }
+
+    @Test
+    fun deletingLegacySessionsSkipsPathSharedByAnotherBoundWorkspace() = runTest {
+        val legacy = useCase.newSessionEntity(path).copy(id = "legacy-delete")
+        val boundElsewhere = useCase.newSessionEntity(second, path).copy(id = "bound-elsewhere")
+        sessions.upsertAll(listOf(legacy, boundElsewhere))
+        messages.insert(AgentMessageEntity("legacy-message", legacy.id, "USER", "keep", 1L))
+
+        assertEquals(0, useCase.deleteUnambiguousLegacySessionsByWorkspace(path, first))
+        assertEquals(legacy, sessions.getById(legacy.id))
+        assertEquals(1, messages.getMessagesBySessionOnce(legacy.id).size)
+
+        sessions.delete(boundElsewhere.id)
+        assertEquals(1, useCase.deleteUnambiguousLegacySessionsByWorkspace(path, first))
+        assertNull(sessions.getById(legacy.id))
+        assertTrue(messages.getMessagesBySessionOnce(legacy.id).isEmpty())
+    }
+
+    @Test
+    fun claimLegacySessionsBindsOnlyPreviouslyUnboundRows() = runTest {
+        val legacyA = useCase.newSessionEntity(path).copy(id = "legacy-a")
+        val legacyB = useCase.newSessionEntity(path).copy(id = "legacy-b")
+        val alreadyBound = useCase.newSessionEntity(second, path).copy(id = "bound-b")
+        sessions.upsertAll(listOf(legacyA, legacyB, alreadyBound))
+
+        assertEquals(2, useCase.claimLegacySessions(listOf(legacyA.id, legacyB.id, alreadyBound.id), first))
+        assertEquals(first, sessions.getById(legacyA.id)?.workspaceRef)
+        assertEquals(first, sessions.getById(legacyB.id)?.workspaceRef)
+        assertEquals(second, sessions.getById(alreadyBound.id)?.workspaceRef)
+        assertTrue(useCase.getSessionsOfWorkspace(second).first().contains(alreadyBound))
+        assertTrue(useCase.getSessionsOfWorkspace(second).first().none { it.id == legacyA.id || it.id == legacyB.id })
+    }
+
+    @Test
+    fun modelAndModeSwitchesReturnCommittedPreviousValuesAndIgnoreNoops() = runTest {
+        val session = useCase.newSessionEntity(first, path, "p1", "m1").copy(mode = "AUTO", lastInputTokens = 24)
+        sessions.upsert(session)
+
+        assertNull(useCase.changeProviderModel(session.id, "p1", "m1"))
+        assertEquals(24, sessions.getById(session.id)?.lastInputTokens)
+        assertEquals(session, useCase.changeProviderModel(session.id, "p2", "m1"))
+        assertEquals(AgentMode.AUTO, useCase.updateMode(session.id, "PLAN"))
+        assertNull(useCase.updateMode(session.id, "PLAN"))
+        assertEquals("p2", sessions.getById(session.id)?.providerId)
+        assertEquals("AUTO", sessions.getById(session.id)?.modeBeforePlan)
+        assertEquals(AgentMode.PLAN, useCase.updateMode(session.id, "BUILD"))
+        assertNull(sessions.getById(session.id)?.modeBeforePlan)
+    }
+
+    @Test
     fun fastModePersistsPerSessionAndNewSubSessionsDefaultToStandard() = runTest {
         val root = useCase.newSessionEntity(path).copy(id = "fast-root")
         sessions.upsert(root)
@@ -98,9 +159,11 @@ class ChatSessionWorkspaceRefTest {
 
         assertTrue(useCase.getSessionsOfWorkspace(first).first().isEmpty())
         assertEquals(setOf(claimed.id, unclaimed.id), useCase.getLegacySessionsByWorkspace(path).map { it.id }.toSet())
+        assertTrue(useCase.getUnambiguousLegacySessionsOfWorkspace(path, first).first().isEmpty())
         assertEquals(0, useCase.deleteSessionsByWorkspace(first))
         assertEquals(1, useCase.claimLegacySessions(listOf(claimed.id, bound.id), first))
         assertEquals(0, useCase.claimLegacySessions(listOf(claimed.id), second))
+        assertEquals(0, useCase.getUnambiguousLegacySessionsOfWorkspace(path, second).first().size)
         assertEquals(listOf(claimed.id), useCase.getSessionsOfWorkspace(first).first().map { it.id })
         assertEquals(listOf(unclaimed), useCase.getLegacySessionsByWorkspace(path))
         assertEquals(listOf(bound), useCase.getSessionsOfWorkspace(second).first())

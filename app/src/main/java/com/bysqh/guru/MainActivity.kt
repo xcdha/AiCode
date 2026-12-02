@@ -853,7 +853,7 @@ fun AppNavigation(
     androidx.compose.runtime.LaunchedEffect(currentWorkspace) {
         // 远程模式连接未就绪时 currentWorkspace 为 null，不触发 setWorkspace，避免空路径点燃 session 加载
         val path = currentWorkspace?.path ?: return@LaunchedEffect
-        agentViewModel.setWorkspace(path)
+        agentViewModel.setWorkspace(path, currentWorkspace?.ref)
     }
 
     val sessions by agentViewModel.sessions.collectAsStateWithLifecycle()
@@ -1374,14 +1374,14 @@ fun AppNavigation(
                     },
                     onStopAllAndCloseTerminal = { agentViewModel.stopAllAndCloseTerminal() },
                     onOpenSessionInWorkspace = { targetWs, sessionId ->
-                        agentViewModel.prepareFollowSession(targetWs.path, sessionId)
+                        agentViewModel.prepareFollowSession(targetWs.path, targetWs.ref, sessionId)
                         if (currentWorkspace?.ref != targetWs.ref) {
                             workspaceViewModel.selectWorkspace(targetWs.ref)
                         }
                         navController.popBackStack()
                     },
                     onFollowMovedSession = { targetWs, sessionId ->
-                        agentViewModel.prepareFollowSession(targetWs.path, sessionId)
+                        agentViewModel.prepareFollowSession(targetWs.path, targetWs.ref, sessionId)
                         if (currentWorkspace?.ref != targetWs.ref) {
                             workspaceViewModel.selectWorkspace(targetWs.ref)
                         }

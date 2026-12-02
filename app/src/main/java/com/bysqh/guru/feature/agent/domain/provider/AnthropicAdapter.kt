@@ -109,13 +109,14 @@ class AnthropicAdapter @Inject constructor(
         }
 
         val (thinking, outputConfig) = buildThinkingConfig(reasoningEffort)
+        val (requestThinking, requestMaxTokens) = resolveRequestOutput(thinking)
         val request = AnthropicMessageRequest(
             model = model,
             messages = anthropicMessages,
             system = buildSystemPayload(systemPrompt),
-            max_tokens = resolveMaxTokens(thinking),
+            max_tokens = requestMaxTokens,
             temperature = if (thinking != null) null else temperature,
-            thinking = thinking,
+            thinking = requestThinking,
             output_config = outputConfig,
             tools = toolDefs,
             stream = false
@@ -210,13 +211,14 @@ class AnthropicAdapter @Inject constructor(
         }
 
         val (thinking, outputConfig) = buildThinkingConfig(reasoningEffort)
+        val (requestThinking, requestMaxTokens) = resolveRequestOutput(thinking)
         val request = AnthropicMessageRequest(
             model = model,
             messages = anthropicMessages,
             system = buildSystemPayload(systemPrompt),
-            max_tokens = resolveMaxTokens(thinking),
+            max_tokens = requestMaxTokens,
             temperature = if (thinking != null) null else temperature,
-            thinking = thinking,
+            thinking = requestThinking,
             output_config = outputConfig,
             tools = toolDefs,
             stream = true
@@ -470,14 +472,20 @@ class AnthropicAdapter @Inject constructor(
     private fun resolveUrl(): String =
         if (useFullUrl) baseUrl else joinUrl(baseUrl, defaultProviderApiPath(ProviderType.ANTHROPIC))
 
-    /**
-     * 最大输出 token：优先用模型元数据的输出上限，缺失时回退 [DEFAULT_MAX_TOKENS]。
-     * 开启 thinking 时思考预算计入 max_tokens，须留出正文空间，故不得低于预算 + [MIN_CONTENT_TOKENS]。
-     */
-    private fun resolveMaxTokens(thinking: AnthropicThinkingConfig?): Int {
+    /** Apply the workflow's remaining-output cap to both max_tokens and legacy thinking budget. */
+    private fun resolveRequestOutput(
+        thinking: AnthropicThinkingConfig?
+    ): Pair<AnthropicThinkingConfig?, Int> {
         val limit = maxOutputTokens?.takeIf { it > 0 } ?: DEFAULT_MAX_TOKENS
-        val budget = thinking?.budget_tokens ?: return limit
-        return maxOf(limit, budget + MIN_CONTENT_TOKENS)
+        val budget = thinking?.budget_tokens ?: return thinking to limit
+        val budgetLimit = limit - MIN_CONTENT_TOKENS
+        if (budgetLimit < MIN_THINKING_BUDGET) {
+            throw StreamApiException(
+                "context_window_exceeded",
+                "Remaining context cannot fit Anthropic thinking and content budgets"
+            )
+        }
+        return thinking.copy(budget_tokens = minOf(budget, budgetLimit)) to limit
     }
 
     /** thinking / redacted_thinking 块原样序列化为快照；无块时 null。 */
@@ -753,8 +761,9 @@ class AnthropicAdapter @Inject constructor(
         /** 模型元数据缺输出上限时的兜底最大输出 token。 */
         const val DEFAULT_MAX_TOKENS = 16384
 
-        /** 开启 thinking 时为正文预留的最小 token 数（max_tokens 必须大于思考预算）。 */
+        /** 开启 thinking 时为正文预留的最小 token 数。 */
         const val MIN_CONTENT_TOKENS = 4096
+        const val MIN_THINKING_BUDGET = 1024
 
         val gson = com.google.gson.Gson()
     }
