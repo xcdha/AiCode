@@ -106,7 +106,7 @@ class PluginChatServiceTest {
             every { workspaceRepository.activeWorkspace() } returns workspace?.let { Workspace(name = "project", path = it) }
         }
         coEvery { sessionUseCase.claimLegacySessions(any(), any()) } coAnswers { firstArg<List<String>>().size }
-        coEvery { workspaceRepository.withCurrentWorkspace(any<WorkspaceRef?>(), any<suspend () -> Boolean>()) } coAnswers {
+        coEvery { workspaceRepository.withCurrentWorkspace(any<WorkspaceRef>(), any<suspend () -> Boolean>()) } coAnswers {
             val expected = firstArg<WorkspaceRef?>()
             val current = workspaceRepository.activeWorkspace()?.ref
             if (current != expected) false else secondArg<suspend () -> Boolean>().invoke()
@@ -195,7 +195,7 @@ class PluginChatServiceTest {
         coEvery { sessionUseCase.hasConflictingWorkspaceRef(workspacePath, firstWorkspace.ref) } returns true
         val workspaceRepository = mockk<WorkspaceRepository>(relaxed = true)
         every { workspaceRepository.activeWorkspace() } returns firstWorkspace
-        coEvery { workspaceRepository.withCurrentWorkspace(any<WorkspaceRef?>(), any<suspend () -> Boolean>()) } coAnswers {
+        coEvery { workspaceRepository.withCurrentWorkspace(any<WorkspaceRef>(), any<suspend () -> Boolean>()) } coAnswers {
             if (firstArg<WorkspaceRef?>() == firstWorkspace.ref) secondArg<suspend () -> Boolean>().invoke() else false
         }
         val service = service(
