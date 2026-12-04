@@ -689,7 +689,7 @@ class AIEditorApp : Application(), Configuration.Provider {
      */
     private suspend fun releaseBuiltinAssetsToRemote() {
         remoteSshConnection.uploadBuiltinFiles("agents", collectAssetBytes("agents"))
-        remoteSshConnection.uploadBuiltinFiles("scripts", collectAssetBytes("aicode/scripts"), executable = true)
+        remoteSshConnection.uploadBuiltinFiles("scripts", collectAssetBytes("guru/scripts"), executable = true)
     }
 
     /** 收集 assets 目录下的扁平文件（name → 字节）。目录项会被跳过。 */

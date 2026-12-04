@@ -46,7 +46,7 @@ class PathHomeResolver @Inject constructor(
      * 远程为服务器用户 home 下的 `.aicode`。供需要执行/回显该目录内文件的代码统一取用，
      * 避免写死 `/root`（远程非 root 用户会指错）。
      */
-    fun aicodeRoot(): String = home().trimEnd('/') + "/.aicode"
+    fun aicodeRoot(): String = home().trimEnd('/') + "/.guru"
 
     /** 展开 `~` 或 `~/` 前缀为当前环境的 home 路径；其它路径原样返回。 */
     fun expandHome(path: String): String {

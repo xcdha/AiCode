@@ -43,7 +43,7 @@ class ContainerInstaller @Inject constructor(
          */
         fun extractDocs(context: Context) {
             if (docsExtractedSession) return
-            val destDir = File(File(context.filesDir, "aicode"), "docs")
+            val destDir = File(File(context.filesDir, "guru"), "docs")
             runCatching {
                 destDir.deleteRecursively()
                 destDir.mkdirs()
@@ -61,7 +61,7 @@ class ContainerInstaller @Inject constructor(
          * 故用户重写的片段不会被升级覆盖。参见 [com.bysqh.guru.feature.agent.domain.prompt.SystemPromptProvider]。
          */
         fun extractPrompts(context: Context) {
-            val destDir = File(File(context.filesDir, "aicode"), "prompts")
+            val destDir = File(File(context.filesDir, "guru"), "prompts")
             destDir.mkdirs()
             runCatching {
                 extractAssetsRecursive(context, "prompts", destDir)
@@ -93,7 +93,7 @@ class ContainerInstaller @Inject constructor(
          * 若文件已存在则不覆盖，以保留用户的修改与删除后的重建选择。
          */
         fun extractAgents(context: Context) {
-            val destDir = File(File(context.filesDir, "aicode"), "agents")
+            val destDir = File(File(context.filesDir, "guru"), "agents")
             destDir.mkdirs()
             runCatching {
                 val entries = context.assets.list("agents") ?: return@runCatching
@@ -115,14 +115,14 @@ class ContainerInstaller @Inject constructor(
          * 若文件已存在则不覆盖，以保留用户的修改。
          */
         fun extractScripts(context: Context) {
-            val destDir = File(File(context.filesDir, "aicode"), "scripts")
+            val destDir = File(File(context.filesDir, "guru"), "scripts")
             destDir.mkdirs()
             runCatching {
-                val entries = context.assets.list("aicode/scripts") ?: return@runCatching
+                val entries = context.assets.list("guru/scripts") ?: return@runCatching
                 for (entry in entries) {
                     val destFile = File(destDir, entry)
                     if (!destFile.exists()) {
-                        context.assets.open("aicode/scripts/$entry").use { input ->
+                        context.assets.open("guru/scripts/$entry").use { input ->
                             destFile.outputStream().use { output -> input.copyTo(output) }
                         }
                         destFile.setExecutable(true, false)
@@ -136,7 +136,7 @@ class ContainerInstaller @Inject constructor(
         /**
          * 从 assets 提取自定义 git credential helper 到 ~/.aicode/git-credential-aicode 并赋可执行位。
          *
-         * 经 [LinuxContainerEngine] 的 -b 绑定即容器内 /root/.aicode/git-credential-aicode，
+         * 经 [LinuxContainerEngine] 的 -b 绑定即容器内 /root/.guru/git-credential-aicode，
          * 由容器初始化菜单（provision.sh）在 `.gitconfig` 里登记为第二个 credential.helper，
          * 排在 `store` 之后兜底未登录（双保险）。helper 详行为见 assets/aicode/git-credential-aicode。
          *
@@ -145,10 +145,10 @@ class ContainerInstaller @Inject constructor(
          * git 仍能裸跑报认证失败，不致命）。
          */
         fun extractCredentialHelper(context: Context) {
-            val dest = File(File(context.filesDir, "aicode"), "git-credential-aicode")
+            val dest = File(File(context.filesDir, "guru"), "git-credential-guru")
             runCatching {
                 dest.parentFile?.mkdirs()
-                context.assets.open("aicode/git-credential-aicode").use { input ->
+                context.assets.open("guru/git-credential-guru").use { input ->
                     dest.outputStream().use { output -> input.copyTo(output) }
                 }
                 // 对所有用户赋可执行位（proot 进程以 App uid 运行，参照 [copyAsset] 的 0o111 模式）。
@@ -163,17 +163,17 @@ class ContainerInstaller @Inject constructor(
         /**
          * 从 assets 提取容器初始化依赖安装脚本到 ~/.aicode/provision.sh 并赋可执行位。
          *
-         * 经 [LinuxContainerEngine] 的 -b 绑定即容器内 /root/.aicode/provision.sh，由
+         * 经 [LinuxContainerEngine] 的 -b 绑定即容器内 /root/.guru/provision.sh，由
          * 首次进入终端的初始化菜单以 `sh` 执行——脚本按包管理器
          * （apk/apt-get/dnf/yum/pacman）安装基础包，包清单维护在脚本内而非代码里。
          * 启动即提取、每次覆盖写（脚本随 App 版本更新）。提取失败仅告警不抛：
          * 缺脚本时初始化菜单不会出现，用户可手动安装基础工具。
          */
         fun extractProvisionScript(context: Context) {
-            val dest = File(File(context.filesDir, "aicode"), "provision.sh")
+            val dest = File(File(context.filesDir, "guru"), "provision.sh")
             runCatching {
                 dest.parentFile?.mkdirs()
-                context.assets.open("aicode/provision.sh").use { input ->
+                context.assets.open("guru/provision.sh").use { input ->
                     dest.outputStream().use { output -> input.copyTo(output) }
                 }
                 if (!dest.setExecutable(true, false)) {
@@ -187,15 +187,15 @@ class ContainerInstaller @Inject constructor(
         /**
          * 从 assets 提取环境工具（`aicode` 命令 + 共享库 lib/）到 ~/.aicode/bin 与 ~/.aicode/lib 并赋可执行位。
          *
-         * 经 [LinuxContainerEngine] 的 -b 绑定即容器内 /root/.aicode/bin/aicode（在 PATH 中，见
-         * buildContainerEnv）与 /root/.aicode/lib/（env-common.sh、android-sdk.sh 与 scenarios/ 子目录），
+         * 经 [LinuxContainerEngine] 的 -b 绑定即容器内 /root/.guru/bin/aicode（在 PATH 中，见
+         * buildContainerEnv）与 /root/.guru/lib/（env-common.sh、android-sdk.sh 与 scenarios/ 子目录），
          * 供用户随时执行 `aicode` 安装开发环境（场景化）。每次覆盖写（随 App 版本更新）；提取失败仅告警
          * 不抛：缺工具时容器初始化菜单（provision.sh）会提示未就绪，用户重启 App 即可重新提取。
          */
         fun extractEnvTool(context: Context) {
             runCatching {
-                extractDirOverwrite(context, "aicode/bin", File(File(context.filesDir, "aicode"), "bin"), executable = true)
-                extractDirOverwrite(context, "aicode/lib", File(File(context.filesDir, "aicode"), "lib"), executable = false)
+                extractDirOverwrite(context, "guru/bin", File(File(context.filesDir, "guru"), "bin"), executable = true)
+                extractDirOverwrite(context, "guru/lib", File(File(context.filesDir, "guru"), "lib"), executable = false)
             }.onFailure {
                 FileLogger.w(TAG, "提取环境工具失败: ${it.message}", it)
             }
@@ -282,17 +282,17 @@ class ContainerInstaller @Inject constructor(
      *
      * 刻意**独立于 [rootfsDir]**：rootfs 在容器版本升级时会被整体删除重装（见 [installRootfsIfNeed]），
      * 而本目录承载用户数据，必须跨升级保留。它由 [com.bysqh.guru.feature.agent.domain.container.LinuxContainerEngine]
-     * 绑定到容器内 `/root/.aicode`，故 AI / 终端看到的 `/root/.aicode` 实际落在这里。
+     * 绑定到容器内 `/root/.guru`，故 AI / 终端看到的 `/root/.guru` 实际落在这里。
      */
     val aicodeDir: File
-        get() = File(context.filesDir, "aicode")
+        get() = File(context.filesDir, "guru")
 
-    /** 把 [aicodeDir] 下的宿主文件映射为容器内路径；`.aicode` 绑定到 `/root/.aicode`。 */
+    /** 把 [aicodeDir] 下的宿主文件映射为容器内路径；`.guru` 绑定到 `/root/.guru`。 */
     fun containerPathFor(file: File): String {
         val root = aicodeDir.canonicalFile
         val relative = runCatching { file.canonicalFile.relativeTo(root) }.getOrNull()
             ?: return file.absolutePath
-        return "/root/.aicode/" + relative.invariantSeparatorsPath
+        return "/root/.guru/" + relative.invariantSeparatorsPath
     }
 
     /**

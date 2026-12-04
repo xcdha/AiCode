@@ -389,6 +389,9 @@ class PluginRuntimeManager @Inject constructor(
             put("AICODE_PLUGIN_VERSION", version)
             put("AICODE_DATA_DIR", dataDir)
             put("AICODE_WORKSPACE", wsRoot)
+            // 插件配置根目录：容器内 /root/.guru（绑定到宿主 files/guru），远程是服务器 ~/.guru。
+            // 插件默认会写 ~/.aicode，不显式给出会写进另一个目录，宿主读不到。
+            put("AICODE_HOME", homeResolver.aicodeRoot())
             if (ipc != null) {
                 put("AICODE_IPC_SOCKET", ipc.containerSockPath)
                 put("AICODE_IPC_TOKEN", ipc.token)
