@@ -106,7 +106,6 @@ import com.bysqh.guru.feature.settings.domain.model.ProviderDashboardState
 import com.bysqh.guru.feature.settings.domain.model.modelMetadataKey
 import com.bysqh.guru.feature.workspace.domain.WorkspacePathMapper
 import com.bysqh.guru.feature.workspace.presentation.WorkspaceViewModel
-import com.bysqh.guru.feature.agent.presentation.run.RewindContextUsage
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ArrowDown
 import java.io.File

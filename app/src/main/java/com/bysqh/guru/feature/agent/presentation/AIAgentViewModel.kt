@@ -114,7 +114,6 @@ import com.bysqh.guru.feature.agent.domain.session.AgentRunStateStore
 import com.bysqh.guru.feature.agent.domain.session.SessionUseCase
 import com.bysqh.guru.feature.agent.domain.session.SessionSelectionStore
 import com.bysqh.guru.feature.agent.domain.session.MessagePersistenceUseCase
-import com.bysqh.guru.feature.plugin.runtime.PluginObservationEvents
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
