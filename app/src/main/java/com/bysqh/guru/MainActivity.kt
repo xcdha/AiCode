@@ -156,6 +156,7 @@ import com.bysqh.guru.feature.onboarding.presentation.OnboardingTargetRegistry
 import com.bysqh.guru.feature.settings.data.repository.KeepaliveSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.AppThemeMode
 import com.bysqh.guru.feature.settings.data.repository.AppearanceConfiguration
+import com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.ScreenOnSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.ThemePackRepository
 import com.bysqh.guru.feature.settings.data.repository.ThemeSettingsRepository
