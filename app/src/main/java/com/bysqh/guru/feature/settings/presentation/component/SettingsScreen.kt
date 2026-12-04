@@ -131,6 +131,7 @@ import compose.icons.feathericons.ArrowLeft
 import compose.icons.feathericons.BarChart2
 import compose.icons.feathericons.Book
 import compose.icons.feathericons.BookOpen
+import compose.icons.feathericons.Database
 import compose.icons.feathericons.Box
 import compose.icons.feathericons.Cloud
 import compose.icons.feathericons.Cpu
@@ -217,6 +218,7 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     BackgroundRun(R.string.settings_category_background),
     RemoteServers(R.string.settings_remote_servers),
     SessionManagement(R.string.settings_session_management),
+    Memory(R.string.settings_memory),
     SessionDetail(R.string.settings_session_detail),
     Storage(R.string.settings_storage),
     TokenStats(R.string.settings_token_stats_title),
@@ -1396,6 +1398,9 @@ fun SettingsScreen(
                     viewModel = viewModel,
                     onOpenThemePacks = { section = SettingsSection.ThemePacks }
                 )
+                SettingsSection.Memory -> MemorySection(
+                    viewModel = androidx.hilt.navigation.compose.hiltViewModel()
+                )
                 SettingsSection.ThemePacks -> {
                     val themes by viewModel.availableThemePacks.collectAsStateWithLifecycle()
                     val loaded by viewModel.themePacksLoaded.collectAsStateWithLifecycle()
@@ -1977,7 +1982,7 @@ fun SettingsScreen(
         BackgroundImageSheet(
             imagePath = backgroundImagePath,
             alpha = backgroundAlpha,
-            onPickImage = { viewModel.setBackgroundImage(it) },
+            onPickImage = { uri, mime -> viewModel.setBackgroundImage(uri, mime) },
             onAlphaChange = { viewModel.setBackgroundAlpha(it) },
             onRemove = { viewModel.clearBackgroundImage() },
             onDismiss = { showBackgroundSheet = false }
@@ -2482,6 +2487,13 @@ internal fun SettingsMenu(
                 iconKey = "settings.mcp",
                 title = stringResource(SettingsSection.Mcp.titleRes),
                 onClick = { onOpen(SettingsSection.Mcp) }
+            )
+            SettingsDivider()
+            // 记忆：全局 / 项目记忆的查看与增删
+            SettingsRow(
+                icon = FeatherIcons.Database,
+                title = stringResource(SettingsSection.Memory.titleRes),
+                onClick = { onOpen(SettingsSection.Memory) }
             )
             SettingsDivider()
             SettingsRow(

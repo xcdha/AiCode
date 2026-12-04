@@ -2722,6 +2722,22 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { themeSettingsRepository.setInterfaceScale(value) }
     }
 
+    fun setAccentColor(value: AccentColor) {
+        viewModelScope.launch { themeSettingsRepository.setAccentColor(value) }
+    }
+
+    fun setPaletteStyle(value: PaletteStyle) {
+        viewModelScope.launch { themeSettingsRepository.setPaletteStyle(value) }
+    }
+
+    fun setUiStyle(value: UiStyle) {
+        viewModelScope.launch { themeSettingsRepository.setUiStyle(value) }
+    }
+
+    fun setPureBlack(enabled: Boolean) {
+        viewModelScope.launch { themeSettingsRepository.setPureBlack(enabled) }
+    }
+
     internal fun loadThemePacks() {
         viewModelScope.launch(Dispatchers.IO) { pluginManager.ensureLoaded() }
     }
@@ -2763,9 +2779,9 @@ class SettingsViewModel @Inject constructor(
     }
 
     /** 选择新背景图（拷贝到私有目录后替换）。 */
-    fun setBackgroundImage(uri: Uri) {
+    fun setBackgroundImage(uri: Uri, mime: String? = null) {
         viewModelScope.launch {
-            backgroundSettingsRepository.setBackgroundImage(uri)
+            backgroundSettingsRepository.setBackgroundImage(uri, mime)
         }
     }
 

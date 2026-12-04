@@ -126,6 +126,14 @@ internal data class AppearanceConfiguration(
             TerminalThemePreset.findById(terminalThemeId ?: TerminalThemePreset.FOLLOW_APP.id).id == TerminalThemePreset.FOLLOW_APP.id &&
             backgroundPath == null
 
+    /** 当前生效的主题包数量（启用动态取色时不计 APP 槽位，因为它被 Monet 覆盖）。 */
+    fun activeThemePackCount(dynamicColorActive: Boolean): Int = selection.packs
+        .filterKeys { !dynamicColorActive || it != ThemePackSlot.APP }
+        .values
+        .map { it.key }
+        .toSet()
+        .size
+
     companion object {
         val Default = AppearanceConfiguration(
             AppThemeMode.AUTO, null, false, ThemePackSelection(), null,
