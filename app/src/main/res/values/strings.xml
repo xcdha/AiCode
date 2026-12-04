@@ -290,6 +290,7 @@
     <string name="theme_dark">深色</string>
     <string name="theme_light">浅色</string>
     <string name="theme_mode_section">明暗模式</string>
+    <string name="theme_follow_system">跟随系统</string>
     <string name="theme_preset_section">配色方案</string>
     <string name="theme_preset_default">默认蓝</string>
     <string name="theme_preset_coffee">咖啡</string>
@@ -298,6 +299,31 @@
     <string name="theme_dynamic_color">动态取色</string>
     <string name="theme_dynamic_color_desc">从系统壁纸提取配色，开启后配色方案不再生效</string>
     <string name="theme_dynamic_color_unsupported">需要 Android 12 及以上系统</string>
+    <string name="appearance_customization_section">个性化</string>
+    <string name="appearance_pack_entry_desc">选择整套主题或为每一项指定来源</string>
+    <plurals name="appearance_pack_active_count">
+        <item quantity="other">正在使用 %d 个主题包</item>
+    </plurals>
+    <string name="appearance_pack_title">主题包</string>
+    <string name="appearance_pack_default">默认</string>
+    <string name="appearance_pack_custom">自定义</string>
+    <string name="appearance_pack_current_preview">当前外观预览</string>
+    <string name="appearance_pack_preview_active_menu">工作台打开时的更多图标</string>
+    <string name="appearance_pack_slot_app">App 配色</string>
+    <string name="appearance_pack_slot_icons">图标</string>
+    <string name="appearance_pack_slot_terminal">终端配色</string>
+    <string name="appearance_pack_slot_background">背景图</string>
+    <string name="appearance_pack_icons_builtin">内置图标</string>
+    <string name="appearance_pack_background_none">无背景图</string>
+    <string name="appearance_pack_background_personal">自定义背景图</string>
+    <string name="appearance_pack_option_detail">%1$s · %2$s</string>
+    <string name="appearance_pack_source_unavailable">%1$s（主题包不可用）</string>
+    <string name="appearance_pack_loading">正在加载主题包…</string>
+    <string name="appearance_pack_empty">没有已启用的主题包。可在「设置 → 插件」导入或启用。</string>
+    <string name="appearance_pack_apply_failed">无法更改外观，请重试。</string>
+    <string name="appearance_pack_reset_title">恢复默认外观</string>
+    <string name="appearance_pack_reset_confirm">将恢复默认蓝、内置图标、终端跟随应用和无背景图，并关闭动态取色。明暗模式、已安装的主题包和保存的背景图片不受影响。</string>
+    <string name="appearance_pack_reset_failed">无法恢复默认外观，请重试。</string>
     <string name="settings_background_image">背景图</string>
     <string name="settings_background_image_none">未设置</string>
     <string name="settings_background_image_alpha">透明度</string>
@@ -557,6 +583,12 @@
     <string name="chat_camera_file_failed">无法创建拍照临时文件</string>
     <string name="chat_workspace_unavailable">工作区不可用</string>
     <string name="chat_upload_failed">上传失败</string>
+    <string name="chat_attachment_too_large">附件超过 %1$s，请重新选择</string>
+    <string name="chat_attachment_workflow_unsupported">当前工作流不支持附件，未发送；请切换支持附件的工作流或移除附件</string>
+    <string name="chat_external_session_busy">当前会话正在处理中，消息未发送；请等待本轮结束后重试</string>
+    <string name="chat_external_session_persistence_unsupported">该外部会话未提供消息写入接口，内置工作流不会发送，以免刷新后丢失消息</string>
+    <string name="chat_attachment_load_failed">无法读取该历史附件，请稍后重试</string>
+    <string name="chat_attachment_plugin_failed">附件处理失败，请重新选择后重试</string>
     <string name="chat_unsupported_image_type">无法识别图片类型，仅支持 jpg/png/gif/webp</string>
     <string name="chat_new_session_btn">新会话</string>
     <string name="chat_open_sidebar">打开侧边栏</string>
@@ -937,6 +969,7 @@
     <string name="chat_mention_empty">没有匹配的文件</string>
     <string name="chat_input_fullscreen_title">全屏输入</string>
     <string name="chat_queue_title">待发送队列（%1$d）</string>
+    <string name="chat_queue_title_stopping">上一轮正在停止，随后发送（%1$d）</string>
     <string name="chat_queue_remove">移除排队消息</string>
     <string name="chat_queue_edit">编辑排队消息</string>
     <string name="chat_queue_interject">立即插入给 AI</string>
@@ -2268,7 +2301,7 @@
     <string name="plugins_store_update">更新</string>
     <string name="plugins_store_installed">已安装</string>
     <string name="plugins_store_incompatible">不兼容</string>
-    <string name="plugins_store_requires_min_version">要求 Guru >= %1$s</string>
+    <string name="plugins_store_requires_min_version">要求插件接口 >= %1$s</string>
     <string name="plugins_store_retry">重试</string>
     <string name="plugins_store_download_preparing">正在查找并准备插件包…</string>
     <string name="plugins_store_download_progress">正在下载：%1$d%%</string>
@@ -2296,13 +2329,16 @@
     <string name="plugins_store_tag_mcp">MCP</string>
     <string name="plugins_store_tag_ui">界面</string>
     <string name="plugins_store_tag_integration">集成</string>
+    <string name="plugins_store_tag_editor">编辑器</string>
     <string name="plugins_store_tag_other">其他</string>
     <string name="plugins_store_tab_overview">介绍</string>
     <string name="plugins_store_tab_changelog">更新日志</string>
     <string name="plugins_store_metric_downloads">安装量</string>
     <string name="plugins_store_metric_stars">星标</string>
     <string name="plugins_store_metric_version">最新版本</string>
-    <string name="plugins_store_metric_min_app">最低兼容</string>
+    <string name="plugins_store_metric_plugin_api">最低接口版本</string>
+    <string name="plugins_store_metric_min_app">最低应用版本</string>
+    <string name="plugins_store_requires_min_app_version">要求 Guru >= %1$s</string>
     <string name="plugins_store_changelog_failed">无法获取更新日志，请检查网络后重试。</string>
     <string name="plugins_store_changelog_empty">暂无更新日志</string>
     <string name="plugins_store_changelog_cached">网络不可用，展示缓存内容</string>
@@ -2335,6 +2371,9 @@
     <string name="plugins_shizuku_section">Shizuku</string>
     <string name="plugins_backup_section">备份与还原事件</string>
     <string name="plugins_backup_permission_required">需先在插件详情开启「备份与还原事件」授权</string>
+    <string name="plugins_chat_display_section">聊天显示转换</string>
+    <string name="plugins_chat_display_desc">只改变聊天界面的显示文字，不影响保存的消息、复制、导出与回放给模型的内容</string>
+    <string name="plugins_chat_display_multi_active">可独立开启多个插件，各插件只处理自己的占位符</string>
     <string name="plugins_shizuku_system_state">系统状态：%1$s</string>
     <string name="plugins_overlay_section">悬浮窗</string>
     <string name="plugins_model_access_section">模型调用</string>
@@ -2402,6 +2441,9 @@
     <string name="plugin_runtime_failed">插件运行时执行失败</string>
     <string name="plugin_handler_error">插件 handler 返回错误</string>
     <string name="plugin_invalid_result">插件 handler 返回了无效结果</string>
+    <string name="plugin_action_invalid_edits">插件动作返回的修改范围无效</string>
+    <string name="plugin_action_stale_edits">文件内容已变化，插件修改未应用</string>
+    <string name="plugin_action_no_editor">未找到发起动作的编辑器</string>
 
     <string name="plugins_enable">启用插件</string>
     <string name="plugins_enable_hint">关闭后，它提供的技能、子代理、工具和页面都不再生效。</string>
@@ -2444,6 +2486,9 @@
     <string name="plugins_capability_workflows_desc">Agent 请求的执行流程</string>
     <string name="plugins_capability_sessions">外部会话</string>
     <string name="plugins_capability_sessions_desc">把远端历史推送到会话列表</string>
+    <string name="plugin_theme_contribution_title">主题包</string>
+    <string name="plugin_theme_contribution_description">启用后可在外观设置中选择主题</string>
+    <string name="plugin_theme_dev_unsupported">主题包不支持开发者侧载，请将其打包为 ZIP 后导入。</string>
     <string name="plugins_capability_model_access">模型调用</string>
     <string name="plugins_capability_model_access_desc">可调用已配置的 AI 供应商</string>
     <string name="plugins_capability_shizuku">Shizuku</string>
@@ -2587,7 +2632,7 @@
     <string name="appearance_ui_style_standard">标准</string>
     <string name="appearance_ui_style_miuix">Miuix</string>
     <string name="appearance_interface_scale">界面缩放</string>
-    <string name="appearance_interface_scale_desc">调整全局字号大小（85% ~ 115%）</string>
+    <string name="appearance_interface_scale_desc" formatted="false">调整全局字号大小（85% ~ 115%）</string>
     <string name="appearance_pure_black">纯黑背景</string>
     <string name="appearance_pure_black_desc">深色模式下把页面底色压到纯黑，省电且对比更高</string>
     <string name="appearance_pure_black_dark_only">仅深色模式生效（当前为浅色模式）</string>

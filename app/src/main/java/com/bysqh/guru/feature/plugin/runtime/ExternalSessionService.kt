@@ -3,6 +3,7 @@ package com.bysqh.guru.feature.plugin.runtime
 import com.bysqh.guru.core.util.FileLogger
 import com.bysqh.guru.feature.plugin.domain.PluginHostException
 import com.bysqh.guru.feature.plugin.domain.PluginManager
+import com.bysqh.guru.feature.plugin.domain.session.ExternalAttachmentChunk
 import com.bysqh.guru.feature.plugin.domain.session.ExternalMessageBlock
 import com.bysqh.guru.feature.plugin.domain.session.ExternalSessionMessage
 import com.bysqh.guru.feature.plugin.domain.session.ExternalSessionPage
@@ -15,6 +16,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -38,6 +41,39 @@ class ExternalSessionService @Inject constructor(
     private val store: ExternalSessionStore
 ) {
 
+    private data class AttachmentIdentity(
+        val pluginId: String,
+        val source: ExternalSessionSource,
+        val session: ExternalSessionSummary?,
+        val sourceKey: String,
+        val sessionId: String,
+        val messageId: String,
+        val attachmentId: String,
+        val mimeType: String,
+        val size: Long
+    )
+
+    private val attachmentLock = Any()
+    private val attachmentIndex = object : LinkedHashMap<String, AttachmentIdentity>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, AttachmentIdentity>?): Boolean =
+            size > MAX_TRACKED_ATTACHMENTS
+    }
+
+    init {
+        store.addSessionLifecycleListener { removedIds ->
+            synchronized(attachmentLock) {
+                attachmentIndex.entries.removeAll { (_, identity) -> identity.session?.id in removedIds }
+            }
+        }
+    }
+
+    /** 订阅块正文由宿主历史解析器统一解码；缺稳定 ID 时返回 null，不生成分页兜底 ID。 */
+    private val watchMessageDecoder = ExternalSessionMessageDecoder { messageObj ->
+        val id = messageObj["id"]?.stringVal()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return@ExternalSessionMessageDecoder null
+        parseMessage(messageObj)?.copy(id = id)
+    }
+
     fun syncDeclaredSources(): List<ExternalSessionSource> {
         pluginManager.ensureLoaded()
         val languageTag = Locale.getDefault().toLanguageTag()
@@ -59,6 +95,12 @@ class ExternalSessionService @Inject constructor(
                 }
             }
         store.syncSources(sources)
+        val activeSources = sources.associateBy { it.key }
+        synchronized(attachmentLock) {
+            attachmentIndex.entries.removeAll { (_, identity) ->
+                activeSources[identity.sourceKey] != identity.source
+            }
+        }
         return sources
     }
 
@@ -126,6 +168,7 @@ class ExternalSessionService @Inject constructor(
     ): ExternalSessionPage {
         val source = requireSource(sourceKey)
         val rawSessionId = stripCompositePrefix(source.key, sessionId)
+        val binding = store.findSession(ExternalSessionSummary.compositeId(source.key, rawSessionId))
         val result = runtimeManager.invoke(
             pluginId = source.pluginId,
             version = source.pluginVersion,
@@ -140,7 +183,151 @@ class ExternalSessionService @Inject constructor(
             },
             method = SESSIONS_INVOKE_METHOD
         )
-        return parsePage(result, source)
+        val page = parsePage(result, source)
+        ensureHistoryBinding(source, rawSessionId, binding)
+        page.session?.let { response ->
+            if (response.sessionId != rawSessionId ||
+                (binding != null && !ExternalSessionSummaryBinding.acceptsResponse(binding, response))
+            ) {
+                throw PluginHostException("SESSION_SOURCE_INVALID", "readMessages returned a different session binding")
+            }
+        }
+        rememberAttachments(source, rawSessionId, page.messages)
+        return page
+    }
+
+    /** 该来源是否提供历史附件读取；未声明时 UI 保持文本降级。 */
+    fun supportsAttachmentRead(sourceKey: String): Boolean {
+        val source = store.findSource(sourceKey) ?: runCatching { syncDeclaredSources() }.getOrNull()
+            ?.firstOrNull { it.key == sourceKey }
+        return !source?.handlers?.readAttachment.isNullOrBlank()
+    }
+
+    /**
+     * 按块读取已加载历史消息中的附件。只接受当前来源、当前会话与已登记的消息附件身份；
+     * 不接受插件给出的 path / url，也不将失败写进聊天历史。
+     */
+    suspend fun readAttachment(
+        sourceKey: String,
+        sessionId: String,
+        messageId: String,
+        attachmentId: String,
+        offset: Long = 0L,
+        maxBytes: Int = MAX_ATTACHMENT_CHUNK_BYTES
+    ): ExternalAttachmentChunk {
+        val source = requireSource(sourceKey)
+        val rawSessionId = stripCompositePrefix(source.key, sessionId)
+        if (!isSessionRegistered(source, rawSessionId)) {
+            throw PluginHostException("ATTACHMENT_NOT_FOUND", "attachment is not registered")
+        }
+        val handler = source.handlers.readAttachment
+            ?: throw PluginHostException("UNSUPPORTED_OPERATION", "readAttachment is not supported: ${source.key}")
+        if (messageId.isBlank() || messageId.length > MAX_ID_CHARS) {
+            throw PluginHostException("ATTACHMENT_NOT_FOUND", "attachment is not registered")
+        }
+        if (attachmentId.isBlank() || attachmentId.length > MAX_ID_CHARS) {
+            throw PluginHostException("ATTACHMENT_NOT_FOUND", "attachment is not registered")
+        }
+        if (offset < 0) throw PluginHostException("PARAM_INVALID", "offset must be >= 0")
+        val key = attachmentKey(source.key, rawSessionId, messageId, attachmentId)
+        val identity = synchronized(attachmentLock) { attachmentIndex[key] }
+            ?: throw PluginHostException("ATTACHMENT_NOT_FOUND", "attachment is not registered")
+        if (identity.pluginId != source.pluginId || identity.source != source ||
+            identity.session?.let {
+                ExternalSessionSummaryBinding.matches(
+                    it, store.findSession(ExternalSessionSummary.compositeId(source.key, rawSessionId))
+                )
+            } != true
+        ) {
+            throw PluginHostException("ATTACHMENT_NOT_FOUND", "attachment is not registered")
+        }
+        val chunkLimit = maxBytes.coerceIn(1, MAX_ATTACHMENT_CHUNK_BYTES)
+        val result = runtimeManager.invoke(
+            pluginId = source.pluginId,
+            version = source.pluginVersion,
+            runtime = source.runtime,
+            handler = handler,
+            args = buildJsonObject {
+                put("sourceId", localIdOf(source))
+                put("sourceKey", source.key)
+                put("sessionId", rawSessionId)
+                put("messageId", messageId)
+                put("attachmentId", attachmentId)
+                put("offset", offset)
+                put("maxBytes", chunkLimit)
+            },
+            method = SESSIONS_INVOKE_METHOD,
+            timeoutMs = ATTACHMENT_READ_TIMEOUT_MS
+        )
+        ensureHistoryBinding(source, rawSessionId, identity.session)
+        return parseAttachmentChunk(result, identity, offset, chunkLimit)
+    }
+
+    /**
+     * 被动订阅已登记的外部会话增量。仅走二进制 IPC（`sessions.invoke` 流），
+     * 不可用时由调用方按 [ExternalSessionWatchProtocol.shouldFallBackToHistory] 退回历史分页。
+     * 每个块都重新校验来源归属与插件激活态，停用/撤权后的迟到块不会进入 UI。
+     */
+    fun watchMessages(
+        sourceKey: String,
+        sessionId: String,
+        afterCursor: JsonElement? = null
+    ): Flow<ExternalSessionWatchEvent> = flow {
+        val source = requireSource(sourceKey)
+        val handler = source.handlers.watchMessages
+            ?: throw PluginHostException("UNSUPPORTED_OPERATION", "watchMessages is not supported: ${source.key}")
+        val rawSessionId = stripCompositePrefix(source.key, sessionId)
+        val binding = store.findSession(ExternalSessionSummary.compositeId(source.key, rawSessionId))
+        runtimeManager.openBinaryStream(
+            pluginId = source.pluginId,
+            version = source.pluginVersion,
+            runtime = source.runtime,
+            handler = handler,
+            args = ExternalSessionWatchProtocol.buildArgs(
+                sourceId = localIdOf(source),
+                sourceKey = source.key,
+                sessionId = rawSessionId,
+                afterCursor = afterCursor
+            ),
+            method = ExternalSessionWatchProtocol.METHOD,
+            timeoutMs = WATCH_TIMEOUT_MS
+        ).collect { chunk ->
+            if (!isSourceActive(source) || binding == null ||
+                !ExternalSessionSummaryBinding.matches(
+                    binding, store.findSession(ExternalSessionSummary.compositeId(source.key, rawSessionId))
+                )
+            ) {
+                throw PluginProcessException(
+                    "SESSION_SOURCE_INVALID",
+                    "[${source.key}] 外部会话已移除或不再属于当前来源"
+                )
+            }
+            when (val parsed = ExternalSessionWatchProtocol.parseChunk(chunk, watchMessageDecoder)) {
+                is ExternalSessionWatchParseResult.Event -> emit(parsed.event)
+                is ExternalSessionWatchParseResult.Ignored -> {
+                    if (parsed.ignoredReason !in SILENT_WATCH_IGNORES) {
+                        FileLogger.w(TAG, "[${source.key}] 忽略订阅块: ${parsed.ignoredReason}")
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 被动订阅消息只有在调用方确认来源、会话与 epoch 仍有效后调用，避免过期事件
+     * 覆盖当前附件授权索引；来源身份由宿主重新绑定，不信任事件自带字段。
+     */
+    fun registerWatchAttachments(
+        sourceKey: String,
+        sessionId: String,
+        messages: List<ExternalSessionMessage>
+    ) {
+        if (messages.isEmpty()) return
+        val source = store.findSource(sourceKey) ?: return
+        if (!isSourceActive(source)) return
+        val rawSessionId = stripCompositePrefix(source.key, sessionId)
+        if (!isSessionRegistered(source, rawSessionId)) return
+        rememberAttachments(source, rawSessionId, messages)
     }
 
     suspend fun createSession(
@@ -182,6 +369,7 @@ class ExternalSessionService @Inject constructor(
         val handler = source.handlers.deleteSession
             ?: throw PluginHostException("UNSUPPORTED_OPERATION", "deleteSession is not supported: ${source.key}")
         val rawSessionId = stripCompositePrefix(source.key, sessionId)
+        val binding = store.findSession(ExternalSessionSummary.compositeId(source.key, rawSessionId))
         val result = runtimeManager.invoke(
             pluginId = source.pluginId,
             version = source.pluginVersion,
@@ -194,6 +382,7 @@ class ExternalSessionService @Inject constructor(
             },
             method = SESSIONS_INVOKE_METHOD
         )
+        ensureHistoryBinding(source, rawSessionId, binding)
         val obj = result as? JsonObject
         val ok = obj?.get("ok")?.booleanVal()
             ?: obj?.get("deleted")?.booleanVal()
@@ -213,6 +402,7 @@ class ExternalSessionService @Inject constructor(
         val handler = source.handlers.renameSession
             ?: throw PluginHostException("UNSUPPORTED_OPERATION", "renameSession is not supported: ${source.key}")
         val rawSessionId = stripCompositePrefix(source.key, sessionId)
+        val binding = store.findSession(ExternalSessionSummary.compositeId(source.key, rawSessionId))
         val result = runtimeManager.invoke(
             pluginId = source.pluginId,
             version = source.pluginVersion,
@@ -226,6 +416,7 @@ class ExternalSessionService @Inject constructor(
             },
             method = SESSIONS_INVOKE_METHOD
         )
+        ensureHistoryBinding(source, rawSessionId, binding)
         val obj = result as? JsonObject
         val sessionObj = obj?.get("session") as? JsonObject
         val resolvedTitle = sessionObj?.get("title")?.stringVal()
@@ -264,6 +455,7 @@ class ExternalSessionService @Inject constructor(
         val handler = source.handlers.pinSession
             ?: throw PluginHostException("UNSUPPORTED_OPERATION", "pinSession is not supported: ${source.key}")
         val rawSessionId = stripCompositePrefix(source.key, sessionId)
+        val binding = store.findSession(ExternalSessionSummary.compositeId(source.key, rawSessionId))
         val result = runtimeManager.invoke(
             pluginId = source.pluginId,
             version = source.pluginVersion,
@@ -278,6 +470,7 @@ class ExternalSessionService @Inject constructor(
             },
             method = SESSIONS_INVOKE_METHOD
         )
+        ensureHistoryBinding(source, rawSessionId, binding)
         val obj = result as? JsonObject
         val sessionObj = obj?.get("session") as? JsonObject
         val resolvedPinned = sessionObj?.get("isPinned")?.booleanVal()
@@ -302,6 +495,30 @@ class ExternalSessionService @Inject constructor(
             store.upsert(source.pluginId, localIdOf(source), listOf(summary))
         }
         return store.findSession(compositeId)
+    }
+
+    private fun isSourceActive(source: ExternalSessionSource): Boolean =
+        pluginManager.plugins.value.any { it.id == source.pluginId && it.isActive } &&
+            store.findSource(source.key) == source
+
+    private fun ensureHistoryBinding(
+        source: ExternalSessionSource,
+        rawSessionId: String,
+        binding: ExternalSessionSummary?
+    ) {
+        if (!isSourceActive(source) || (binding != null && !ExternalSessionSummaryBinding.matches(
+                binding, store.findSession(ExternalSessionSummary.compositeId(source.key, rawSessionId))
+            ))
+        ) {
+            throw PluginHostException("SESSION_SOURCE_INVALID", "external session binding changed while reading history")
+        }
+    }
+
+    /** 会话摘要被来源移除或改挂到别的来源后，不再接收旧正文/登记旧附件。 */
+    private fun isSessionRegistered(source: ExternalSessionSource, rawSessionId: String): Boolean {
+        val current = store.findSession(ExternalSessionSummary.compositeId(source.key, rawSessionId))
+            ?: return false
+        return current.pluginId == source.pluginId && current.sourceKey == source.key
     }
 
     private fun requireSource(sourceKey: String): ExternalSessionSource {
@@ -335,22 +552,116 @@ class ExternalSessionService @Inject constructor(
             )
         }
         val rawMessages = obj["messages"] as? JsonArray ?: JsonArray(emptyList())
-        val messages = rawMessages.mapIndexedNotNull { index, msgElement ->
-            val msgObj = msgElement as? JsonObject ?: return@mapIndexedNotNull null
-            parseMessage(msgObj, index)
+        val messages = rawMessages.mapNotNull { msgElement ->
+            val msgObj = msgElement as? JsonObject ?: return@mapNotNull null
+            parseMessage(msgObj)
         }
         val nextCursor = obj["nextCursor"]
+        val watchCursor = ExternalSessionWatchProtocol.readWatchCursor(obj)
         val hasMore = obj["hasMore"]?.booleanVal() ?: (nextCursor != null && nextCursor != JsonNull)
         return ExternalSessionPage(
             session = session,
             messages = messages,
             nextCursor = nextCursor,
+            watchCursor = watchCursor,
             hasMore = hasMore
         )
     }
 
-    private fun parseMessage(obj: JsonObject, index: Int): ExternalSessionMessage {
-        val id = obj["id"]?.stringVal() ?: "msg-$index"
+    private fun rememberAttachments(
+        source: ExternalSessionSource,
+        rawSessionId: String,
+        messages: List<ExternalSessionMessage>
+    ) {
+        if (source.handlers.readAttachment.isNullOrBlank()) return
+        synchronized(attachmentLock) {
+            for (message in messages) {
+                message.blocks.filterIsInstance<ExternalMessageBlock.Attachment>().forEach { block ->
+                    val attachmentId = block.id?.trim()?.takeIf { it.isNotEmpty() } ?: return@forEach
+                    if (attachmentId.length > MAX_ID_CHARS) return@forEach
+                    val key = attachmentKey(source.key, rawSessionId, message.id, attachmentId)
+                    attachmentIndex[key] = AttachmentIdentity(
+                        pluginId = source.pluginId,
+                        source = source,
+                        session = store.findSession(ExternalSessionSummary.compositeId(source.key, rawSessionId)),
+                        sourceKey = source.key,
+                        sessionId = rawSessionId,
+                        messageId = message.id,
+                        attachmentId = attachmentId,
+                        mimeType = block.mimeType,
+                        size = block.size ?: 0L
+                    )
+                }
+            }
+        }
+    }
+
+    private fun parseAttachmentChunk(
+        element: JsonElement,
+        identity: AttachmentIdentity,
+        requestOffset: Long,
+        maxBytes: Int
+    ): ExternalAttachmentChunk {
+        val obj = element as? JsonObject
+            ?: throw PluginHostException("ATTACHMENT_INVALID", "readAttachment must return an object")
+        val raw = obj["data"]?.stringVal()
+            ?: obj["base64"]?.stringVal()
+            ?: obj["contentBase64"]?.stringVal()
+            ?: throw PluginHostException("ATTACHMENT_INVALID", "readAttachment data is missing")
+        val bytes = try {
+            java.util.Base64.getDecoder().decode(raw)
+        } catch (e: IllegalArgumentException) {
+            throw PluginHostException("ATTACHMENT_INVALID", "readAttachment data is not valid Base64")
+        }
+        if (bytes.size > maxBytes) {
+            throw PluginHostException("ATTACHMENT_INVALID", "readAttachment returned more than requested")
+        }
+        val returnedOffset = obj["offset"]?.longVal() ?: requestOffset
+        if (returnedOffset != requestOffset) {
+            throw PluginHostException("ATTACHMENT_INVALID", "readAttachment offset mismatch")
+        }
+        val totalSize = obj["size"]?.longVal() ?: obj["totalBytes"]?.longVal() ?: identity.size
+        if (totalSize < 0 || totalSize > MAX_ATTACHMENT_BYTES) {
+            throw PluginHostException("ATTACHMENT_TOO_LARGE", "attachment exceeds the size limit")
+        }
+        val eof = obj["eof"]?.booleanVal()
+            ?: (totalSize > 0L && requestOffset + bytes.size >= totalSize)
+        val end = requestOffset + bytes.size
+        if (totalSize > 0L && end > totalSize) {
+            throw PluginHostException("ATTACHMENT_INVALID", "readAttachment exceeds declared size")
+        }
+        if (eof) {
+            if (totalSize > 0L && end != totalSize) {
+                throw PluginHostException("ATTACHMENT_INVALID", "readAttachment ended before declared size")
+            }
+        } else {
+            if (bytes.isEmpty()) {
+                throw PluginHostException("ATTACHMENT_INVALID", "readAttachment returned an empty non-final chunk")
+            }
+            if (totalSize > 0L && end >= totalSize) {
+                throw PluginHostException("ATTACHMENT_INVALID", "readAttachment must mark the final chunk as eof")
+            }
+        }
+        val mimeType = (obj["mimeType"]?.stringVal() ?: identity.mimeType)
+            .trim().take(MAX_MIME_CHARS)
+        return ExternalAttachmentChunk(
+            data = bytes,
+            offset = requestOffset,
+            size = totalSize,
+            eof = eof,
+            mimeType = mimeType.ifBlank { null }
+        )
+    }
+
+    private fun attachmentKey(
+        sourceKey: String,
+        sessionId: String,
+        messageId: String,
+        attachmentId: String
+    ): String = "$sourceKey\u0000$sessionId\u0000$messageId\u0000$attachmentId"
+
+    private fun parseMessage(obj: JsonObject): ExternalSessionMessage? {
+        val id = obj["id"]?.stringVal()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val role = obj["role"]?.stringVal() ?: "assistant"
         val timestamp = obj["createdAt"]?.longVal() ?: 0L
         val rawBlocks = obj["blocks"] as? JsonArray
@@ -414,7 +725,11 @@ class ExternalSessionService @Inject constructor(
                 mimeType = obj["mimeType"]?.stringVal() ?: obj["mime"]?.stringVal().orEmpty(),
                 path = obj["path"]?.stringVal(),
                 url = obj["url"]?.stringVal(),
-                size = obj["size"]?.longVal()
+                size = obj["size"]?.longVal(),
+                id = obj["id"]?.stringVal() ?: obj["attachmentId"]?.stringVal(),
+                isImage = obj["type"]?.stringVal()?.equals("image", ignoreCase = true) == true ||
+                    (obj["mimeType"]?.stringVal() ?: obj["mime"]?.stringVal())
+                        ?.startsWith("image/", ignoreCase = true) == true
             )
             "notice", "system", "info" -> ExternalMessageBlock.Notice(
                 text = obj["text"]?.stringVal() ?: obj["content"]?.stringVal()
@@ -432,6 +747,14 @@ class ExternalSessionService @Inject constructor(
         const val TAG = "ExternalSessionService"
         const val SESSIONS_INVOKE_METHOD = "sessions.invoke"
         const val DEFAULT_MAX_MESSAGES = 50
+        const val MAX_TRACKED_ATTACHMENTS = 1024
+        const val MAX_ATTACHMENT_CHUNK_BYTES = 256 * 1024
+        const val MAX_ATTACHMENT_BYTES = 32L * 1024 * 1024
+        const val MAX_ID_CHARS = 256
+        const val MAX_MIME_CHARS = 120
+        const val ATTACHMENT_READ_TIMEOUT_MS = 30_000L
+        const val WATCH_TIMEOUT_MS = 10 * 60_000L
+        val SILENT_WATCH_IGNORES = setOf("terminal", "empty")
 
         fun JsonElement.stringVal(): String? =
             (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull

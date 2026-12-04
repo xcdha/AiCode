@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import com.bysqh.guru.core.util.FileLogger
 import com.bysqh.guru.feature.plugin.data.PluginStoreSettingsRepository
+import com.bysqh.guru.feature.plugin.domain.PluginApi
 import com.bysqh.guru.feature.plugin.domain.PluginIdentity
 import com.bysqh.guru.feature.plugin.domain.SemVer
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -119,6 +120,7 @@ class PluginIndexClient @Inject constructor(
     private val logoRefreshLocks = ConcurrentHashMap<String, Mutex>()
     private val repoStatsLocks = ConcurrentHashMap<String, Mutex>()
 
+    // Preserve compatibility with existing Guru index entries while supporting the upstream plugin-API floor.
     private val hostAppVersion: SemVer? = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName?.let(SemVer::parse)
     }.getOrNull()
@@ -211,16 +213,22 @@ class PluginIndexClient @Inject constructor(
         }
 
     fun isCompatible(plugin: PluginIndexPlugin): Boolean {
-        val minimum = plugin.minAppVersion?.let { SemVer.parse(it) ?: return false } ?: return true
-        val current = hostAppVersion ?: return true
-        // 开发 / RC 构建按同一 major.minor.patch 的正式版看待；
-        // 最低版本本身是预发布时，仍按完整版本比较。
-        val comparable = if (minimum.preRelease.isEmpty()) {
-            SemVer(current.major, current.minor, current.patch)
-        } else {
-            current
+        plugin.minAppVersion?.let { raw ->
+            val minimum = SemVer.parse(raw) ?: return false
+            val current = hostAppVersion
+            if (current != null) {
+                // RC/dev builds use the matching stable release for minimum-app comparisons.
+                val comparable = if (minimum.preRelease.isEmpty()) {
+                    SemVer(current.major, current.minor, current.patch)
+                } else current
+                if (comparable < minimum) return false
+            }
         }
-        return comparable >= minimum
+        plugin.minPluginApiVersion?.let { raw ->
+            val minimum = SemVer.parse(raw) ?: return false
+            if (PluginApi.VERSION < minimum) return false
+        }
+        return true
     }
 
     /**

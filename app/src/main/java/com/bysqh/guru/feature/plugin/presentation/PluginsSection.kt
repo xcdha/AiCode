@@ -83,6 +83,7 @@ import com.bysqh.guru.core.ui.FloatingTabBar
 import com.bysqh.guru.core.ui.FloatingTabItem
 import com.bysqh.guru.core.ui.SegmentedTabs
 import com.bysqh.guru.feature.agent.domain.shizuku.ShizukuState
+import com.bysqh.guru.feature.plugin.data.PluginChatDisplayGrant
 import com.bysqh.guru.feature.plugin.data.SOURCE_DEVELOPMENT
 import com.bysqh.guru.feature.plugin.domain.InstalledPlugin
 import com.bysqh.guru.feature.plugin.domain.PluginContent
@@ -111,6 +112,7 @@ import compose.icons.feathericons.Cloud
 import compose.icons.feathericons.Code
 import compose.icons.feathericons.Cpu
 import compose.icons.feathericons.Github
+import compose.icons.feathericons.Image
 import compose.icons.feathericons.MessageSquare
 import compose.icons.feathericons.Monitor
 import compose.icons.feathericons.Package
@@ -566,6 +568,7 @@ private fun PluginRow(
 ) {
     val version = plugin.manifest?.version?.toString() ?: plugin.record.version
     val publisher = plugin.manifest?.publisher
+    val themeCategory = if (plugin.record.hasThemes) stringResource(R.string.plugin_theme_contribution_title) else null
     val switchEnabled = plugin.status == PluginStatus.OK
 
     Row(
@@ -625,7 +628,7 @@ private fun PluginRow(
             Spacer(modifier = Modifier.height(2.dp))
 
             Text(
-                text = listOfNotNull(publisher?.takeIf { it.isNotBlank() }, "v$version").joinToString(" · "),
+                text = listOfNotNull(publisher?.takeIf { it.isNotBlank() }, "v$version", themeCategory).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -684,7 +687,9 @@ internal fun PluginDetailSection(
     overlayGranted: Boolean = false,
     onSetOverlayGranted: (Boolean) -> Unit = {},
     backupGranted: Boolean = false,
-    onSetBackupGranted: (Boolean) -> Unit = {}
+    onSetBackupGranted: (Boolean) -> Unit = {},
+    chatDisplayGrants: Map<String, PluginChatDisplayGrant> = emptyMap(),
+    onSetChatDisplayGranted: (Boolean) -> Unit = {}
 ) {
     val languageTag = currentLanguageTag()
     val configPage = plugin.content.configPage
@@ -720,7 +725,9 @@ internal fun PluginDetailSection(
                 overlayGranted = overlayGranted,
                 onSetOverlayGranted = onSetOverlayGranted,
                 backupGranted = backupGranted,
-                onSetBackupGranted = onSetBackupGranted
+                onSetBackupGranted = onSetBackupGranted,
+                chatDisplayGrants = chatDisplayGrants,
+                onSetChatDisplayGranted = onSetChatDisplayGranted
             )
         } else {
             // Tab 1: 插件自己的专属 WebView 配置页面
@@ -751,11 +758,17 @@ private fun PluginNativeConfigContent(
     overlayGranted: Boolean = false,
     onSetOverlayGranted: (Boolean) -> Unit = {},
     backupGranted: Boolean = false,
-    onSetBackupGranted: (Boolean) -> Unit = {}
+    onSetBackupGranted: (Boolean) -> Unit = {},
+    chatDisplayGrants: Map<String, PluginChatDisplayGrant> = emptyMap(),
+    onSetChatDisplayGranted: (Boolean) -> Unit = {}
 ) {
     val manifest = plugin.manifest
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val chatDisplayState = chatDisplayPermissionUiState(
+        plugin = plugin,
+        grants = chatDisplayGrants
+    )
     var canDrawOverlays by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -784,7 +797,8 @@ private fun PluginNativeConfigContent(
         )
 
         if (plugin.content.shizuku != null || plugin.content.overlay != null ||
-            plugin.content.backup != null || plugin.content.modelAccess != null
+            plugin.content.backup != null || plugin.content.modelAccess != null ||
+            chatDisplayState.visible
         ) {
             SettingsGroupHeader(text = stringResource(R.string.plugins_permissions_section))
             SettingsGroup {
@@ -924,6 +938,17 @@ private fun PluginNativeConfigContent(
                         )
                     }
                 }
+
+                if (chatDisplayState.visible &&
+                    (plugin.content.modelAccess != null || plugin.content.shizuku != null ||
+                        plugin.content.overlay != null || plugin.content.backup != null)
+                ) {
+                    SettingsDivider()
+                }
+                PluginChatDisplayPermissionRow(
+                    state = chatDisplayState,
+                    onSetGranted = onSetChatDisplayGranted
+                )
             }
         }
 
@@ -1325,6 +1350,7 @@ internal enum class PluginContentCategory(val titleRes: Int, val descriptionRes:
     BACKENDS(R.string.plugins_capability_backends, R.string.plugins_capability_backends_desc),
     WORKFLOWS(R.string.plugins_capability_workflows, R.string.plugins_capability_workflows_desc),
     SESSIONS(R.string.plugins_capability_sessions, R.string.plugins_capability_sessions_desc),
+    THEMES(R.string.plugin_theme_contribution_title, R.string.plugin_theme_contribution_description),
     MODEL_ACCESS(
         R.string.plugins_capability_model_access,
         R.string.plugins_capability_model_access_desc
@@ -1485,6 +1511,14 @@ internal fun pluginContentItems(content: PluginContent, languageTag: String): Li
             entry.title.resolve(languageTag),
             desc,
             PluginContentCategory.SESSIONS
+        )
+    }
+    content.themes.forEach { entry ->
+        items += PluginContentItem(
+            FeatherIcons.Image,
+            entry.spec.name,
+            entry.localId,
+            PluginContentCategory.THEMES
         )
     }
     content.modelAccess?.let { declaration ->

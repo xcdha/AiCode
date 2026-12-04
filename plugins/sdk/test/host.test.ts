@@ -1,10 +1,22 @@
-import { emitWorkflowEvent, hostCall, sessions, workspaces } from '@jieapi/plugin-sdk';
+import { emitWorkflowEvent, hostCall, sessions, workflows, workspaces } from '@jieapi/plugin-sdk';
 import type {
+  AgentHttpBeforePayload,
   AicodeErrorCode,
   AppInfo,
+  ChatMessageDisplayHookPayload,
+  ChatMessageDisplayHookResult,
+  ChatMessageDisplayReplacement,
   ExecutionBackendExecParams,
   ExecutionBackendFsOp,
   ExecutionBackendFsParams,
+  ExternalSessionAttachmentChunk,
+  ExternalSessionReadAttachmentParams,
+  ExternalSessionQuestionCancelResult,
+  ExternalSessionQuestionReplayResult,
+  ExternalSessionQuestionRequestParams,
+  ExternalSessionQuestionResult,
+  ExternalSessionWatchEvent,
+  ExternalSessionWatchParams,
   JsonValue,
   ExecutionBackendTerminalParams,
   ExternalSessionMessage,
@@ -14,13 +26,20 @@ import type {
   HostMethod,
   HostParamsOf,
   HostResultOf,
+  ObservedChatMode,
   OkResult,
+  ThemePackSpec,
+  ThemePackTerminal,
+  ThemePluginManifest,
   TipResult,
+  WorkflowAttachmentChunk,
   WorkflowCapabilities,
   WorkflowCompactParams,
   WorkflowGenerateTitleParams,
   WorkflowHistoryMessage,
+  WorkflowReadAttachmentParams,
   WorkflowStreamEvent,
+  WorkflowTurnAttachment,
   WorkflowTurnCancelParams,
   WorkflowTurnRequest,
   WorkspaceItem
@@ -29,6 +48,100 @@ import type {
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
 type Assert<T extends true> = T;
+
+export type ThemeManifestNoRuntime = Assert<Equal<ThemePluginManifest['runtime'], undefined>>;
+export type ThemeManifestContribution = Assert<Equal<keyof ThemePluginManifest['contributes'], 'themes'>>;
+export type ThemeTerminalAnsiLength = Assert<Equal<ThemePackTerminal['ansi']['length'], 16>>;
+export const iconTheme = {
+  schemaVersion: 1,
+  name: '纸庭',
+  iconColors: { light: { selected: '#9A5038' } }
+} satisfies ThemePackSpec;
+
+/** `agent.http.before`：仅内置对话生成请求带完整关联字段。 */
+export const httpBeforeMainPayload = {
+  runId: 'run-1',
+  sessionId: 'session-1',
+  scope: 'main',
+  agentName: null,
+  mode: 'BUILD',
+  requestId: 'request-1',
+  url: 'https://api.example.com/v1/chat/completions',
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: '{"messages":[]}'
+} satisfies AgentHttpBeforePayload;
+
+/** 子代理请求的公共字段同样来自运行上下文。 */
+export const httpBeforeSubagentPayload = {
+  ...httpBeforeMainPayload,
+  scope: 'subagent',
+  agentName: 'researcher',
+  mode: 'PLAN'
+} satisfies AgentHttpBeforePayload;
+
+/** 辅助请求没有可信生成上下文，关联字段显式均为 null。 */
+export const httpBeforeAuxiliaryPayload = {
+  runId: null,
+  sessionId: null,
+  scope: null,
+  agentName: null,
+  mode: null,
+  requestId: null,
+  url: 'https://api.example.com/v1/chat/completions',
+  method: 'POST',
+  headers: {},
+  body: '{}'
+} satisfies AgentHttpBeforePayload;
+
+export type AgentHttpBeforeScope = Assert<
+  Equal<AgentHttpBeforePayload['scope'], 'main' | 'subagent' | null>
+>;
+export type AgentHttpBeforeRequestFields = Assert<
+  Equal<
+    Pick<AgentHttpBeforePayload, 'runId' | 'sessionId' | 'agentName' | 'mode' | 'requestId'>,
+    {
+      runId: string | null;
+      sessionId: string | null;
+      agentName: string | null;
+      mode: ObservedChatMode | null;
+      requestId: string | null;
+    }
+  >
+>;
+export type AgentHttpBeforeWireFields = Assert<
+  Equal<
+    Pick<AgentHttpBeforePayload, 'url' | 'method' | 'headers' | 'body'>,
+    { url: string; method: string; headers: Record<string, string>; body: string }
+  >
+>;
+
+/** `chat.message.display`：只接受结构化还原。 */
+export const chatDisplayPayload = {
+  sessionId: 'session-1',
+  messageId: 'message-1',
+  text: 'call {{AICODE_REDACT:demo.hooks:phone_1}}'
+} satisfies ChatMessageDisplayHookPayload;
+
+export type ChatDisplayPayloadFields = Assert<
+  Equal<keyof ChatMessageDisplayHookPayload, 'sessionId' | 'messageId' | 'text'>
+>;
+
+export const chatDisplayMultiResult = {
+  replacements: [
+    {
+      token: '{{AICODE_REDACT:demo.hooks:phone_1}}',
+      text: '13800138000'
+    } satisfies ChatMessageDisplayReplacement
+  ]
+} satisfies ChatMessageDisplayHookResult;
+
+export type ChatDisplayResultFields = Assert<
+  Equal<keyof ChatMessageDisplayHookResult, 'replacements' | 'logs'>
+>;
+export type ChatDisplayReplacementWire = Assert<
+  Equal<ChatMessageDisplayReplacement, { token: string; text: string }>
+>;
 
 // ---------------------------------------------------------------------------
 // 方法表
@@ -199,6 +312,43 @@ async function implicitInference(): Promise<void> {
     { role: 'user', content: 'hello' },
     { role: 'assistant', content: 'hi', reasoning: 'think' }
   ];
+  const workflowAttachment: WorkflowTurnAttachment = {
+    id: 'att-1', name: 'notes.txt', mimeType: 'text/plain', size: 12
+  };
+  const workflowReadAttachment: WorkflowReadAttachmentParams = {
+    attachmentId: 'att-1', turnId: 'turn-1', offset: 0, maxBytes: 4096
+  };
+  const attachmentChunk: WorkflowAttachmentChunk = {
+    data: 'AQID', offset: 0, size: 3, eof: true, name: 'notes.txt', mimeType: 'text/plain'
+  };
+  const externalAttachment: ExternalSessionAttachmentChunk = {
+    data: 'AQID', offset: 0, size: 3, eof: true, mimeType: 'application/octet-stream'
+  };
+  const readAttachmentParams: ExternalSessionReadAttachmentParams = {
+    sourceId: 'source-1', sourceKey: 'demo.remote', sessionId: 'session-1',
+    messageId: 'message-1', attachmentId: 'attachment-1', offset: 0, maxBytes: 4096
+  };
+  const questionParams: ExternalSessionQuestionRequestParams = {
+    sessionId: 'demo.remote|session-1', requestId: 'request-1',
+    questions: [{ question: 'Continue?', options: [{ label: 'Yes' }, { label: 'No' }] }], timeoutMs: 5000
+  };
+  const questionResult: ExternalSessionQuestionResult = {
+    requestId: 'request-1', sessionId: questionParams.sessionId, status: 'answered',
+    answers: [{ question: 'Continue?', selected: ['Yes'] }]
+  };
+  const questionReplay: ExternalSessionQuestionReplayResult = {
+    requestId: 'request-1', sessionId: questionParams.sessionId,
+    status: 'already_resolved', previousStatus: 'answered'
+  };
+  const questionCancel: ExternalSessionQuestionCancelResult = {
+    requestId: 'request-1', sessionId: questionParams.sessionId, status: 'cancelled', cancelled: true
+  };
+  const watchParams: ExternalSessionWatchParams = {
+    sourceId: 'source-1', sourceKey: 'demo.remote', sessionId: 'session-1', afterCursor: { seq: 2 }
+  };
+  const watchEvent: ExternalSessionWatchEvent = {
+    type: 'upsert', message: { id: 'message-2', role: 'assistant', blocks: [] }, cursor: { seq: 3 }
+  };
   const wfTurnReq: WorkflowTurnRequest = {
     sessionId: 'sess-1',
     turnId: 'turn-1',
@@ -295,6 +445,20 @@ async function implicitInference(): Promise<void> {
   void sessLoadingOk;
   void sessErrorOk;
   void sessThinkingOk;
+  void workflowAttachment;
+  void workflowReadAttachment;
+  void attachmentChunk;
+  void externalAttachment;
+  void readAttachmentParams;
+  void questionParams;
+  void questionResult;
+  void questionReplay;
+  void questionCancel;
+  void watchParams;
+  void watchEvent;
+  void workflows.readAttachment('att-1', 'turn-1', { offset: 0, maxBytes: 4096 });
+  void sessions.requestQuestion(questionParams);
+  void sessions.cancelQuestion({ sessionId: questionParams.sessionId, requestId: questionParams.requestId });
 }
 
 async function legacyExplicitTypeParam(): Promise<void> {

@@ -40,13 +40,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bysqh.guru.R
 import com.bysqh.guru.core.theme.Spacing
+import com.bysqh.guru.core.theme.ThemeIcon
+import com.bysqh.guru.core.theme.ThemeIconRole
 import com.bysqh.guru.core.theme.semanticColors
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ChevronRight
 import compose.icons.feathericons.Search
 
 /**
- * 设置页分组组件：浅灰背景 + 白色分组圆角卡片 + 组内缩进分隔线 + 黑色线条图标。
+ * 设置页分组组件：浅灰背景 + 白色分组圆角卡片 + 组内缩进分隔线 + 线条图标。
  *
  * 用法：
  * ```
@@ -171,7 +173,8 @@ internal fun SettingsRow(
     trailing: (@Composable RowScope.() -> Unit)? = null,
     subtitle: String? = null,
     enabled: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    iconKey: String? = null
 ) {
     val baseModifier = modifier
         .fillMaxWidth()
@@ -182,12 +185,24 @@ internal fun SettingsRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(16.dp)
-            )
+            val tint = MaterialTheme.colorScheme.onSurfaceVariant
+            val iconModifier = Modifier.size(16.dp)
+            if (iconKey != null) {
+                ThemeIcon(
+                    key = iconKey,
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = iconModifier
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = iconModifier
+                )
+            }
             Spacer(Modifier.width(Spacing.md))
         }
         Column(modifier = Modifier.weight(1f)) {
@@ -236,13 +251,15 @@ internal fun ModelSearchField(
     onQueryChange: (String) -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.semanticColors.capsuleSurface,
+    placeholderColor: Color = MaterialTheme.semanticColors.subtleText,
+    iconKey: String? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
-    val isLight = settingsLightMode()
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(50),
-        color = MaterialTheme.semanticColors.capsuleSurface
+        color = containerColor
     ) {
         Row(
             // 行高固定：尾部控件（清除按钮的 IconButton 自带 48dp 最小触摸目标）比正文行高更高，
@@ -252,19 +269,30 @@ internal fun ModelSearchField(
                 .padding(horizontal = Spacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                FeatherIcons.Search,
-                contentDescription = null,
-                tint = MaterialTheme.semanticColors.subtleText,
-                modifier = Modifier.size(18.dp)
-            )
+            if (iconKey != null) {
+                ThemeIcon(
+                    key = iconKey,
+                    imageVector = FeatherIcons.Search,
+                    contentDescription = null,
+                    tint = placeholderColor,
+                    modifier = Modifier.size(18.dp),
+                    role = ThemeIconRole.MUTED
+                )
+            } else {
+                Icon(
+                    imageVector = FeatherIcons.Search,
+                    contentDescription = null,
+                    tint = placeholderColor,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
             Spacer(Modifier.width(Spacing.sm))
             Box(modifier = Modifier.weight(1f)) {
                 if (query.isEmpty()) {
                     Text(
                         text = placeholder,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.semanticColors.subtleText,
+                        color = placeholderColor,
                         maxLines = 1
                     )
                 }

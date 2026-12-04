@@ -1,31 +1,19 @@
 package com.bysqh.guru.feature.settings.presentation.component
 
-/*
- * [二开] 外观与主题整页（参考 Eta 的外观与主题页设计）。
- *
- * 分组：
- *  - 颜色与主题：主题模式、配色方案、Monet 取色、色彩风格、强色调（强调色）
- *  - 界面样式：标准 / Miuix、界面缩放
- *  - 界面与效果：纯黑背景
- *
- * 所有选项都真实作用到 AIEditorTheme：强调色覆盖主色，色彩风格做饱和度/色相变换，
- * Miuix 换一套更大的圆角，界面缩放作用于 LocalDensity 的 fontScale。
- */
-
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -33,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -44,28 +33,40 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bysqh.guru.R
-import com.bysqh.guru.core.theme.Spacing
 import com.bysqh.guru.core.theme.AccentColor
 import com.bysqh.guru.core.theme.AppThemePreset
-import com.bysqh.guru.core.theme.AppearanceOptions
 import com.bysqh.guru.core.theme.PaletteStyle
+import com.bysqh.guru.core.theme.Spacing
+import com.bysqh.guru.core.theme.ThemePackSlot
 import com.bysqh.guru.core.theme.UiStyle
+import com.bysqh.guru.core.theme.isDynamicColorSupported
 import com.bysqh.guru.core.ui.AppSwitch
+import com.bysqh.guru.core.ui.ContentWidth
 import com.bysqh.guru.feature.settings.data.repository.AppThemeMode
 import com.bysqh.guru.feature.settings.presentation.SettingsViewModel
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Check
+import compose.icons.feathericons.Package
 
 @Composable
-internal fun AppearanceSettingsSection(viewModel: SettingsViewModel) {
+internal fun AppearanceSettingsSection(
+    viewModel: SettingsViewModel,
+    onOpenThemePacks: () -> Unit
+) {
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val themePresetId by viewModel.themePresetId.collectAsStateWithLifecycle()
     val dynamicColorEnabled by viewModel.dynamicColorEnabled.collectAsStateWithLifecycle()
+    val appearance by viewModel.appearance.collectAsStateWithLifecycle()
+    val dynamicColorSupported = isDynamicColorSupported
+    val dynamicColorActive = dynamicColorEnabled && dynamicColorSupported
+    val themePackCount = appearance.activeThemePackCount(dynamicColorActive)
     val accentColor by viewModel.accentColor.collectAsStateWithLifecycle()
     val paletteStyle by viewModel.paletteStyle.collectAsStateWithLifecycle()
     val uiStyle by viewModel.uiStyle.collectAsStateWithLifecycle()
@@ -74,29 +75,22 @@ internal fun AppearanceSettingsSection(viewModel: SettingsViewModel) {
     val swipeBackEnabled by viewModel.swipeBackEnabled.collectAsStateWithLifecycle()
     val predictiveBackEnabled by viewModel.predictiveBackEnabled.collectAsStateWithLifecycle()
 
-    val dynamicColorSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    // 纯黑只对深色模式有意义：浅色模式下开关置灰并说明原因，避免「点了没反应」。
-    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val systemDark = isSystemInDarkTheme()
     val effectiveDark = when (themeMode) {
         AppThemeMode.AUTO -> systemDark
         AppThemeMode.DARK -> true
         AppThemeMode.LIGHT -> false
     }
-
-    // 缩放滑块用 85~115 的百分比，避免浮点抖动
     var scalePercent by remember(interfaceScale) {
         mutableFloatStateOf((interfaceScale * 100f).coerceIn(85f, 115f))
     }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
+        modifier = Modifier.fillMaxSize().widthIn(max = ContentWidth.readable)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = Spacing.lg)
-            .padding(bottom = Spacing.xl),
+            .padding(horizontal = Spacing.lg).padding(bottom = Spacing.xl),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
-        // ── 颜色与主题 ──
         SettingsGroupHeader(text = stringResource(R.string.appearance_group_color))
         SettingsGroup {
             Column(modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
@@ -106,74 +100,73 @@ internal fun AppearanceSettingsSection(viewModel: SettingsViewModel) {
                         AppThemeMode.AUTO to stringResource(R.string.theme_auto),
                         AppThemeMode.DARK to stringResource(R.string.theme_dark),
                         AppThemeMode.LIGHT to stringResource(R.string.theme_light)
-                    ),
-                    selected = themeMode,
-                    onSelect = { viewModel.setThemeMode(it) }
-                )
-            }
-            SettingsDivider()
-            Column(modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
-                OptionLabel(stringResource(R.string.appearance_preset))
-                ChipRow(
-                    options = AppThemePreset.ALL_PRESETS.map { it to stringResource(it.nameRes) },
-                    selected = AppThemePreset.findById(themePresetId),
-                    enabled = !dynamicColorEnabled,
-                    onSelect = { viewModel.setThemePreset(it.id) }
+                    ), selected = themeMode, onSelect = viewModel::setThemeMode
                 )
             }
             SettingsDivider()
             SettingsRow(
+                icon = FeatherIcons.Package,
+                title = stringResource(R.string.appearance_pack_title),
+                subtitle = if (themePackCount > 0)
+                    pluralStringResource(R.plurals.appearance_pack_active_count, themePackCount, themePackCount)
+                else stringResource(R.string.appearance_pack_entry_desc),
+                onClick = onOpenThemePacks
+            )
+            SettingsDivider()
+            SettingsRow(
                 title = stringResource(R.string.appearance_monet),
-                subtitle = stringResource(R.string.appearance_monet_desc),
+                subtitle = stringResource(
+                    if (dynamicColorSupported) R.string.appearance_monet_desc
+                    else R.string.theme_dynamic_color_unsupported
+                ),
                 enabled = dynamicColorSupported,
                 trailing = {
                     AppSwitch(
                         checked = dynamicColorEnabled && dynamicColorSupported,
-                        onCheckedChange = { viewModel.setDynamicColorEnabled(it) },
+                        onCheckedChange = viewModel::setDynamicColorEnabled,
                         enabled = dynamicColorSupported
                     )
                 }
             )
             SettingsDivider()
             Column(modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
+                OptionLabel(stringResource(R.string.appearance_preset))
+                ChipRow(
+                    options = AppThemePreset.ALL_PRESETS.map { it to stringResource(it.nameRes) },
+                    selected = AppThemePreset.findById(themePresetId).takeUnless {
+                        dynamicColorActive || ThemePackSlot.APP in appearance.selection.packs
+                    },
+                    enabled = !dynamicColorActive,
+                    onSelect = { viewModel.setThemePreset(it.id) }
+                )
+            }
+        }
+
+        SettingsGroupHeader(text = stringResource(R.string.appearance_group_style))
+        SettingsGroup {
+            Column(modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
                 OptionLabel(stringResource(R.string.appearance_palette_style))
                 ChipRow(
-                    options = PaletteStyle.entries.map { style ->
-                        style to stringResource(style.labelRes)
-                    },
-                    selected = paletteStyle,
-                    onSelect = { viewModel.setPaletteStyle(it) }
+                    options = PaletteStyle.entries.map { it to stringResource(it.labelRes) },
+                    selected = paletteStyle, onSelect = viewModel::setPaletteStyle
                 )
             }
             SettingsDivider()
             Column(modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
                 OptionLabel(stringResource(R.string.appearance_accent_color))
-                AccentRow(
-                    selected = accentColor,
-                    onSelect = { viewModel.setAccentColor(it) }
-                )
+                AccentRow(selected = accentColor, onSelect = viewModel::setAccentColor)
             }
-        }
-
-        // ── 界面样式 ──
-        SettingsGroupHeader(text = stringResource(R.string.appearance_group_style))
-        SettingsGroup {
+            SettingsDivider()
             Column(modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
                 OptionLabel(stringResource(R.string.appearance_ui_style))
                 ChipRow(
-                    options = UiStyle.entries.map { style ->
-                        style to stringResource(style.labelRes)
-                    },
-                    selected = uiStyle,
-                    onSelect = { viewModel.setUiStyle(it) }
+                    options = UiStyle.entries.map { it to stringResource(it.labelRes) },
+                    selected = uiStyle, onSelect = viewModel::setUiStyle
                 )
             }
             SettingsDivider()
             Column(modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = stringResource(R.string.appearance_interface_scale),
                         style = MaterialTheme.typography.bodyMedium,
@@ -189,12 +182,10 @@ internal fun AppearanceSettingsSection(viewModel: SettingsViewModel) {
                 }
                 Slider(
                     value = scalePercent,
-                    onValueChange = {
-                        // 以 5% 为步进，避免每 0.01 都写一次 DataStore
-                        val stepped = (it / 5f).toInt() * 5f
-                        val clamped = stepped.coerceIn(85f, 115f)
-                        scalePercent = clamped
-                        viewModel.setInterfaceScale(clamped / 100f)
+                    onValueChange = { value ->
+                        val stepped = (value / 5f).toInt() * 5f
+                        scalePercent = stepped.coerceIn(85f, 115f)
+                        viewModel.setInterfaceScale(scalePercent / 100f)
                     },
                     valueRange = 85f..115f
                 )
@@ -206,19 +197,12 @@ internal fun AppearanceSettingsSection(viewModel: SettingsViewModel) {
             }
         }
 
-        // ── 界面与效果 ──
         SettingsGroupHeader(text = stringResource(R.string.appearance_group_effects))
         SettingsGroup {
-            // [二开] 导航手势
             SettingsRow(
                 title = stringResource(R.string.appearance_swipe_back),
                 subtitle = stringResource(R.string.appearance_swipe_back_desc),
-                trailing = {
-                    AppSwitch(
-                        checked = swipeBackEnabled,
-                        onCheckedChange = { viewModel.setSwipeBackEnabled(it) }
-                    )
-                }
+                trailing = { AppSwitch(checked = swipeBackEnabled, onCheckedChange = viewModel::setSwipeBackEnabled) }
             )
             SettingsDivider()
             SettingsRow(
@@ -228,7 +212,7 @@ internal fun AppearanceSettingsSection(viewModel: SettingsViewModel) {
                 trailing = {
                     AppSwitch(
                         checked = predictiveBackEnabled && swipeBackEnabled,
-                        onCheckedChange = { viewModel.setPredictiveBackEnabled(it) },
+                        onCheckedChange = viewModel::setPredictiveBackEnabled,
                         enabled = swipeBackEnabled
                     )
                 }
@@ -236,16 +220,15 @@ internal fun AppearanceSettingsSection(viewModel: SettingsViewModel) {
             SettingsDivider()
             SettingsRow(
                 title = stringResource(R.string.appearance_pure_black),
-                subtitle = if (effectiveDark) {
-                    stringResource(R.string.appearance_pure_black_desc)
-                } else {
-                    stringResource(R.string.appearance_pure_black_dark_only)
-                },
+                subtitle = stringResource(
+                    if (effectiveDark) R.string.appearance_pure_black_desc
+                    else R.string.appearance_pure_black_dark_only
+                ),
                 enabled = effectiveDark,
                 trailing = {
                     AppSwitch(
                         checked = pureBlack && effectiveDark,
-                        onCheckedChange = { viewModel.setPureBlack(it) },
+                        onCheckedChange = viewModel::setPureBlack,
                         enabled = effectiveDark
                     )
                 }
@@ -264,18 +247,14 @@ private fun OptionLabel(text: String) {
     )
 }
 
-/** 横向可滚动单选 chips，选项多时不会挤爆窄屏。 */
 @Composable
 private fun <T> ChipRow(
     options: List<Pair<T, String>>,
-    selected: T,
+    selected: T?,
     onSelect: (T) -> Unit,
     enabled: Boolean = true
 ) {
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        contentPadding = PaddingValues(vertical = 2.dp)
-    ) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), contentPadding = PaddingValues(vertical = 2.dp)) {
         items(options) { (value, label) ->
             FilterChip(
                 selected = value == selected,
@@ -283,68 +262,32 @@ private fun <T> ChipRow(
                 enabled = enabled,
                 label = { Text(label) },
                 leadingIcon = if (value == selected) {
-                    {
-                        androidx.compose.material3.Icon(
-                            imageVector = FeatherIcons.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                } else {
-                    null
-                }
+                    { Icon(FeatherIcons.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                } else null
             )
         }
     }
 }
 
-/** 强调色色点：系统色用空心圆表示「跟随主题」。 */
 @Composable
-private fun AccentRow(
-    selected: AccentColor,
-    onSelect: (AccentColor) -> Unit
-) {
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-        contentPadding = PaddingValues(vertical = 4.dp)
-    ) {
+private fun AccentRow(selected: AccentColor, onSelect: (AccentColor) -> Unit) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.md), contentPadding = PaddingValues(vertical = 4.dp)) {
         items(AccentColor.entries) { accent ->
             val isSelected = accent == selected
             val swatch = accent.color ?: MaterialTheme.colorScheme.primary
             Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(swatch)
-                    .border(
-                        width = if (isSelected) 3.dp else 1.dp,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant
-                        },
-                        shape = CircleShape
-                    )
-                    .clickable { onSelect(accent) },
+                modifier = Modifier.size(34.dp).clip(CircleShape).background(swatch).border(
+                    width = if (isSelected) 3.dp else 1.dp,
+                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
+                    shape = CircleShape
+                ).clickable { onSelect(accent) },
                 contentAlignment = Alignment.Center
             ) {
                 if (accent.color == null) {
-                    // 跟随主题：画一个小圆点提示这是「系统」而不是某个具体颜色
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.onPrimary)
-                    )
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onPrimary))
                 }
-                if (isSelected) {
-                    androidx.compose.material3.Icon(
-                        imageVector = FeatherIcons.Check,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
+                if (isSelected) Icon(FeatherIcons.Check, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
             }
         }
     }

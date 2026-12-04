@@ -1,6 +1,6 @@
 package com.bysqh.guru.feature.plugin.domain
 
-/** `contributes` 里指向包内 Markdown 文件的一条贡献。[file] 相对于包根目录。 */
+/** `contributes` 里指向包内文件的一条贡献。[file] 相对于包根目录。 */
 data class PluginContributionRef(val id: String, val file: String)
 
 /**
@@ -58,6 +58,12 @@ object PluginUiSlots {
 /** 槽位入口的三种形态：HTML 页面、调用插件 runtime 的动作，或宿主渲染的数据选项。 */
 enum class PluginUiEntryKind { PAGE, ACTION, DATA }
 
+/** `uiEntries[].when` 的文件过滤条件；目前只用于编辑器选区菜单。 */
+data class PluginUiEntryWhenRef(
+    val extensions: List<String> = emptyList(),
+    val filenames: List<String> = emptyList()
+)
+
 /**
  * `contributes.uiEntries` 声明的一个槽位入口。`page` 与 `handler` 必须且只能出现一个；
  * `page` 是包内 HTML 相对路径，`handler` 走插件 runtime 的 `ui.invoke`。
@@ -70,7 +76,9 @@ data class PluginUiEntryRef(
     val handler: String? = null,
     /** 仅动作入口：执行前让宿主弹确认框。 */
     val confirm: Boolean = false,
-    val icon: String = "book"
+    val icon: String = "book",
+    /** 仅 `editor.selection.menu`：按当前文件类型决定是否显示该动作。 */
+    val whenFilter: PluginUiEntryWhenRef? = null
 ) {
     val kind: PluginUiEntryKind
         get() = when {
@@ -79,6 +87,19 @@ data class PluginUiEntryRef(
             else -> PluginUiEntryKind.ACTION
         }
 }
+
+/**
+ * `contributes.languages` 声明的一条 TextMate 语言。grammar 是包内相对路径，宿主在
+ * 插件启用时注册为编辑器语法；内置语法优先，插件不能覆盖。
+ */
+data class PluginLanguageRef(
+    val id: String,
+    val name: LocalizedText,
+    val scopeName: String,
+    val grammar: String,
+    val extensions: List<String> = emptyList(),
+    val filenames: List<String> = emptyList()
+)
 
 /** `contributes.workspaceTools` 声明的工作区工具项，包含入口元数据与页面定义文件引用。 */
 data class PluginWorkspaceToolRef(
@@ -145,6 +166,12 @@ object PluginHookEvents {
     const val CHAT_MESSAGES_CHANGED = "chat.messages.changed"
     const val CHAT_APPROVAL_CHANGED = "chat.approval.changed"
 
+    /**
+     * 本机原生聊天中已经完成、可读的助手消息的显示转换。只允许 `transform`；
+     * 返回值只用于聊天界面投影，不回写消息、上下文或日志。
+     */
+    const val CHAT_MESSAGE_DISPLAY = PluginChatDisplayHook.EVENT
+
     const val AGENT_RUN_STARTED = "agent.run.started"
     const val AGENT_RUN_FINISHED = "agent.run.finished"
     const val AGENT_REQUEST_STARTED = "agent.request.started"
@@ -187,7 +214,7 @@ object PluginHookEvents {
     val BACKUP = setOf(BACKUP_EXPORT_BEFORE, BACKUP_IMPORT_FINISHED)
 
     /** 只允许 `mode: "transform"` 的事件。 */
-    val TRANSFORM = setOf(AGENT_TOOL_BEFORE, AGENT_TOOL_AFTER, AGENT_HTTP_BEFORE)
+    val TRANSFORM = setOf(AGENT_TOOL_BEFORE, AGENT_TOOL_AFTER, AGENT_HTTP_BEFORE, CHAT_MESSAGE_DISPLAY)
 
     /** 只允许 `mode: "review"` 的事件。 */
     val REVIEW = setOf(AGENT_PERMISSION_REVIEW)
@@ -202,6 +229,7 @@ object PluginHookEvents {
         CHAT_MODE_CHANGED,
         CHAT_MESSAGES_CHANGED,
         CHAT_APPROVAL_CHANGED,
+        CHAT_MESSAGE_DISPLAY,
         AGENT_RUN_STARTED,
         AGENT_RUN_FINISHED,
         AGENT_REQUEST_STARTED,
@@ -355,7 +383,9 @@ data class PluginWorkflowCapabilitiesRef(
     val streaming: Boolean = true,
     val tools: Boolean = true,
     val compaction: Boolean = false,
-    val titleGeneration: Boolean = false
+    val titleGeneration: Boolean = false,
+    /** 是否接收本轮附件描述并可通过 `host.workflows.readAttachment` 按块读取。默认关闭。 */
+    val attachments: Boolean = false
 )
 
 /** `contributes.workflows[].handlers` 声明插件工作流对应的 runtime handler 名称。 */
@@ -382,7 +412,11 @@ data class PluginExternalSessionHandlersRef(
     val createSession: String? = null,
     val deleteSession: String? = null,
     val renameSession: String? = null,
-    val pinSession: String? = null
+    val pinSession: String? = null,
+    /** 可选：打开会话后按稳定消息 ID upsert 订阅远端增量；缺省时只保留历史分页。 */
+    val watchMessages: String? = null,
+    /** 可选：按历史消息附件身份分块读取只读字节；未声明时历史附件保持文本降级。 */
+    val readAttachment: String? = null
 )
 
 /** `contributes.sessions[]` 声明一个插件提供的外部会话源。 */
@@ -409,6 +443,7 @@ data class PluginManifest(
     val pluginApi: String,
     val skills: List<PluginContributionRef>,
     val agents: List<PluginContributionRef>,
+    val languages: List<PluginLanguageRef> = emptyList(),
     val workspaceTools: List<PluginWorkspaceToolRef> = emptyList(),
     val uiEntries: List<PluginUiEntryRef> = emptyList(),
     val runtime: PluginRuntimeRef? = null,
@@ -423,15 +458,16 @@ data class PluginManifest(
     val overlay: PluginOverlayRef? = null,
     val backup: PluginBackupRef? = null,
     val modelAccess: PluginModelAccessRef? = null,
+    val themes: List<PluginContributionRef> = emptyList(),
     val configPage: String? = null,
     /** 内置图标名，或包内 `.png` / `.webp` 相对路径；缺省用宿主默认图标。 */
     val icon: String? = null
 ) {
     /** 清单声明的贡献总数。 */
     val contributionCount: Int
-        get() = skills.size + agents.size + workspaceTools.size + uiEntries.size +
+        get() = skills.size + agents.size + languages.size + workspaceTools.size + uiEntries.size +
             tools.size + hooks.size + mcp.size + providers.size + executionBackends.size +
-            workflows.size + sessions.size +
+            workflows.size + sessions.size + themes.size +
             (if (shizuku != null) 1 else 0) +
             (if (overlay != null) 1 + overlay.surfaces.size else 0) + (if (backup != null) 1 else 0) +
             (if (modelAccess != null) 1 else 0) + (if (configPage != null) 1 else 0)
@@ -457,6 +493,7 @@ enum class PluginErrorCode {
     DUPLICATE_ID,
     FILE_MISSING,
     CONTENT_INVALID,
+    THEME_DEV_UNSUPPORTED,
     STORAGE_FAILED,
     PREVIEW_EXPIRED
 }

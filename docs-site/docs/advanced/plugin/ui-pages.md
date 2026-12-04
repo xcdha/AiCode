@@ -18,13 +18,28 @@
 
 使用 `contributes.workspaceTools` 声明 `pageFile`，写法见[工作区工具字段](/advanced/plugin/manifest#workspacetools)。使用者在右侧项目工具抽屉中添加后打开页面，再触发页面提供的操作。
 
-短命令使用 `guru.bash`，持续任务使用共享终端，接口见[命令与终端](#命令与终端)。
+短命令使用 `aicode.bash`，持续任务使用共享终端，接口见[命令与终端](#命令与终端)。
 
 ### 槽位入口
 
 使用 `contributes.uiEntries` 将页面或动作挂到宿主固定位置。`page` 打开 HTML，`handler` 调用 runtime 的 `ui.invoke`；槽位取值、入口数量及组合规则见[槽位字段](/advanced/plugin/manifest#uientries)。`backup.data` 是宿主渲染的备份数据开关，流程见[备份与还原事件](/advanced/plugin/hooks#备份与还原事件)。
 
-动作入口可用 `confirm: true` 在执行前弹确认框。handler 返回 `{message: "..."}` 时，宿主会用 toast 显示；失败应抛出异常，由 SDK 转为 JSON-RPC error。动作的 `args` 包含 `entryId`、`slot`，以及当前槽位提供的 `sessionId`、`path`、`isDirectory`、`selection`、`language`、`lineStart`、`lineEnd`。handler 可以调用 `host.*`。
+`editor.selection.menu` 的动作可以声明 `when`，按当前文件的扩展名或文件名决定是否显示；例如 JSON 格式化只在 `.json` / `.jsonc` 文件里出现。过滤字段见[槽位字段](/advanced/plugin/manifest#uientries)，未声明时始终显示。
+
+动作入口可用 `confirm: true` 在执行前弹确认框。handler 返回 `{message: "..."}` 时，宿主会用 toast 显示；失败应抛出异常，由 SDK 转为 JSON-RPC error。动作的 `args` 包含 `entryId`、`slot`，以及当前槽位提供的 `sessionId`、`path`、`isDirectory`、`selection`、`language`、`lineStart`、`lineEnd`。编辑器选区动作还会带 `startColumn`、`endColumn`、`selectionTruncated`、`editorSessionId`、`documentVersion`，以及当前文档的 `lineCount`、`dirty`、`documentText`；`documentText` 是编辑器当前全文（可能包含未保存内容），超过 1M 字符时不传并置 `documentTruncated: true`。handler 可以调用 `host.*`。
+
+编辑器选区动作还可以返回 `edits`，直接修改当前打开的文件：
+
+```json
+{
+  "message": "已格式化",
+  "edits": [
+    {"startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 5, "newText": "foo"}
+  ]
+}
+```
+
+坐标按 1 基行列、`end` 为半开区间；单次最多 100 条、单条文本最多 1M 字符、合计最多 2M 字符。宿主会用动作发起时的 `documentVersion` 校验文档是否已被修改，并拒绝越界或相互重叠的区间；任一校验失败时整批放弃并提示，不做部分写入。`edits` 只修改编辑器缓冲区，不写盘，用户保存后才落盘；它只在 `editor.selection.menu` 的动作入口生效。
 
 侧栏底部的插件分组默认折叠，点击分组头展开，展开后超出限定高度在组内滚动；顶栏菜单没有插件项时整段隐藏。
 
@@ -43,7 +58,7 @@
 多个入口可共用 HTML 壳和启动脚本：
 
 1. 将 `uiEntries[].page` 与 `configPage` 指向同一个 HTML 加载器。
-2. 用 `guru.context().pageId` 区分入口，配置页的值为 `config`。
+2. 用 `aicode.context().pageId` 区分入口，配置页的值为 `config`。
 3. 按入口选择 Vue Router 的 hash 路由，各视图拆为独立 `.vue` 文件并共用样式。
 
 宿主仍按入口分别创建页面桥与缓存；不同入口可以直接打开各自视图。
@@ -69,7 +84,7 @@ HTML 壳的完整写法见[页面构建](/advanced/plugin/source-build#html-壳)
 
 插件页面运行在虚拟域 `https://appassets.androidplatform.net` 下，宿主对脚本来源与桥的可见范围做了限制：
 
-- 页面脚本应随插件包提供。HTML 响应带 `Content-Security-Policy`：`script-src` 只允许虚拟域与内联脚本，远程脚本、`<iframe>` 与 `<object>` 会被直接阻断；需要联网时使用 `fetch` / `XMLHttpRequest`（`connect-src` 允许 http/https）或 `guru.http.request`。
+- 页面脚本应随插件包提供。HTML 响应带 `Content-Security-Policy`：`script-src` 只允许虚拟域与内联脚本，远程脚本、`<iframe>` 与 `<object>` 会被直接阻断；需要联网时使用 `fetch` / `XMLHttpRequest`（`connect-src` 允许 http/https）或 `aicode.http.request`。
 - 桥 `window.aicode` 只对虚拟域主 frame 生效。WebView 支持 WebMessageListener 时，宿主在回调里校验 `isMainFrame` 与来源的 scheme/host，子 frame 与其他来源的调用会被丢弃；系统不支持时回退 `addJavascriptInterface`，此时桥对所有 frame 可见，安全性依赖上述 CSP 只允许包内脚本执行。
 - 插件包资源与宿主 `/__aicode/` 资源在进程内缓存字节，避免每次拦截请求都读盘：插件资源按 canonical path + mtime + size 缓存，宿主资源按路径缓存，LRU 上限约 64 项 / 8 MiB。响应头仍为 `Cache-Control: no-store`，插件同版本覆盖与 APK 更新后不会命中旧浏览器缓存；`/__aicode/theme.css` 跟随主题动态生成，不缓存。
 
@@ -83,14 +98,14 @@ TypeScript 页面可直接使用 SDK 的 `@jieapi/plugin-sdk/page` 入口：它�
 
 | 方法 | 作用 |
 | --- | --- |
-| `guru.context()` | 返回 `pluginId`、`pageId`、`slot`、`sessionId`、`path`、`isDirectory`、`selection`、`language`、`lineStart`、`lineEnd`、`version`、`languageTag`、`theme`、`workspaceName`、`contextKey`、`visible`、`home`、`workspace`、`dataDir`；未使用的字段不出现 |
-| `guru.toast(message)` | 轻量提示 |
-| `guru.tip({title?, text, action?{label, handler}})` | 在对话中显示可关闭提示条；按钮点击回调同插件进程的 `handler` |
-| `guru.app.isForeground()` | App 当前是否处于前台（有 Activity 处于 STARTED） |
-| `guru.ui.close()` | 关闭插件页并回到打开前的位置（设置页、侧栏或顶栏对应的聊天页） |
-| `guru.ui.setOverlay(visible, rect)` | 打开或关闭页面内全屏弹层并上报矩形；宿主在全局背景图上按矩形挖孔 |
-| `guru.ui.onBack(handler)` | 接管页面内返回；`handler` 同步返回 `true` 表示已处理，Promise 解析为注销函数 |
-| `guru.applyTheme(variables)` | 设置 CSS 变量并派发 `guru:theme` 事件 |
+| `aicode.context()` | 返回 `pluginId`、`pageId`、`slot`、`sessionId`、`path`、`isDirectory`、`selection`、`language`、`lineStart`、`lineEnd`、`version`、`languageTag`、`theme`、`workspaceName`、`contextKey`、`visible`、`home`、`workspace`、`dataDir`；未使用的字段不出现 |
+| `aicode.toast(message)` | 轻量提示 |
+| `aicode.tip({title?, text, action?{label, handler}})` | 在对话中显示可关闭提示条；按钮点击回调同插件进程的 `handler` |
+| `aicode.app.isForeground()` | App 当前是否处于前台（有 Activity 处于 STARTED） |
+| `aicode.ui.close()` | 关闭插件页并回到打开前的位置（设置页、侧栏或顶栏对应的聊天页） |
+| `aicode.ui.setOverlay(visible, rect)` | 打开或关闭页面内全屏弹层并上报矩形；宿主在全局背景图上按矩形挖孔 |
+| `aicode.ui.onBack(handler)` | 接管页面内返回；`handler` 同步返回 `true` 表示已处理，Promise 解析为注销函数 |
+| `aicode.applyTheme(variables)` | 设置 CSS 变量并派发 `guru:theme` 事件 |
 
 普通页面的上下文类型为 `AicodePageContext`；浮层页面返回 `AicodeOverlayContext`，仅含 `pluginId`、`overlayId`、`pageId`、`version`、`density`。TypeScript 中可用 `'overlayId' in context` 区分两者，浮层能力见[浮层页面](/advanced/plugin/overlay#浮层页面)。
 
@@ -98,18 +113,18 @@ TypeScript 页面可直接使用 SDK 的 `@jieapi/plugin-sdk/page` 入口：它�
 
 | 方法 | 作用 |
 | --- | --- |
-| `guru.fs.read(path, options?)` | 读取文件，返回 `{content, size}` |
-| `guru.fs.write(path, content, options?)` | 原子写入文件 |
-| `guru.fs.list(path, options?)` | 列出目录，返回 `{entries: [{name, isDir, size}]}` |
-| `guru.fs.delete(path, options?)` | 删除文件或目录 |
-| `guru.fs.stat(path, options?)` | 返回 `{exists, isDir, size}` |
-| `guru.fs.mkdir(path, options?)` | 创建目录（含父目录） |
-| `guru.fs.rename(from, to, options?)` | 移动/重命名；目标已存在时返回 `FILE_EXISTS` |
-| `guru.fs.copy(from, to, options?)` | 复制文件或目录；`options.overwrite` 默认 false |
-| `guru.fs.append(path, content, options?)` | 追加文本；文件总大小不得超过 1 MiB |
-| `guru.fs.readBinary(path, options?)` | 读取二进制，返回 `{base64, size}`；上限 512 KiB |
-| `guru.fs.writeBinary(path, base64, options?)` | 写入 Base64 二进制；上限 1 MiB |
-| `guru.fs.watch(path, options?, handler)` | 订阅文件来源变化，Promise 解析为取消订阅函数 |
+| `aicode.fs.read(path, options?)` | 读取文件，返回 `{content, size}` |
+| `aicode.fs.write(path, content, options?)` | 原子写入文件 |
+| `aicode.fs.list(path, options?)` | 列出目录，返回 `{entries: [{name, isDir, size}]}` |
+| `aicode.fs.delete(path, options?)` | 删除文件或目录 |
+| `aicode.fs.stat(path, options?)` | 返回 `{exists, isDir, size}` |
+| `aicode.fs.mkdir(path, options?)` | 创建目录（含父目录） |
+| `aicode.fs.rename(from, to, options?)` | 移动/重命名；目标已存在时返回 `FILE_EXISTS` |
+| `aicode.fs.copy(from, to, options?)` | 复制文件或目录；`options.overwrite` 默认 false |
+| `aicode.fs.append(path, content, options?)` | 追加文本；文件总大小不得超过 1 MiB |
+| `aicode.fs.readBinary(path, options?)` | 读取二进制，返回 `{base64, size}`；上限 512 KiB |
+| `aicode.fs.writeBinary(path, base64, options?)` | 写入 Base64 二进制；上限 1 MiB |
+| `aicode.fs.watch(path, options?, handler)` | 订阅文件来源变化，Promise 解析为取消订阅函数 |
 
 文件路径是当前执行环境的真实绝对路径：本地模式为容器内路径，SSH 模式为远端服务器路径。`~` 展开到当前 home，裸相对路径挂到工作区根。插件自己的数据目录有稳定的虚拟根 `data://`，与插件 ID 和执行环境无关。
 
@@ -125,23 +140,23 @@ TypeScript 页面可直接使用 SDK 的 `@jieapi/plugin-sdk/page` 入口：它�
 文件方法可在最后一个 `options` 参数中传入 `{contextKey}`。上下文已经变化时请求返回 `STALE_CONTEXT`，用于拦截仍在排队的旧项目操作：
 
 ```js
-const ctx = await guru.context();
-const file = await guru.fs.read(ctx.workspace + '/README.md', {contextKey: ctx.contextKey});
+const ctx = await aicode.context();
+const file = await aicode.fs.read(ctx.workspace + '/README.md', {contextKey: ctx.contextKey});
 ```
 
 ### 命令与终端
 
 | 方法 | 作用 |
 | --- | --- |
-| `guru.bash(command, options?)` | 在当前工作区执行一次性命令，返回 `{output, exitCode, truncated}`；`options.timeout` 以秒计，默认 30、上限 300 |
-| `guru.terminal.run(command, options?)` | 创建共享终端标签，返回 `{tabId, state}`；`options.title` 可选 |
-| `guru.terminal.poll(tabId, offset)` | 返回 `{output, offset, state, exitCode?, truncated}`；`state` 为 `running` / `finished` / `cancelled` |
-| `guru.terminal.stop(tabId)` | 发送 Ctrl-C；2 秒仍未退出则关闭标签 |
-| `guru.terminal.close(tabId)` | 关闭标签 |
-| `guru.terminal.write(tabId, text, options?)` | 向标签写入输入并回车；`options.appendNewline` 默认 true，文本上限 4000 字符 |
-| `guru.terminal.list()` | 列出当前插件创建的标签 `{tabId, title, command, state}` |
+| `aicode.bash(command, options?)` | 在当前工作区执行一次性命令，返回 `{output, exitCode, truncated}`；`options.timeout` 以秒计，默认 30、上限 300 |
+| `aicode.terminal.run(command, options?)` | 创建共享终端标签，返回 `{tabId, state}`；`options.title` 可选 |
+| `aicode.terminal.poll(tabId, offset)` | 返回 `{output, offset, state, exitCode?, truncated}`；`state` 为 `running` / `finished` / `cancelled` |
+| `aicode.terminal.stop(tabId)` | 发送 Ctrl-C；2 秒仍未退出则关闭标签 |
+| `aicode.terminal.close(tabId)` | 关闭标签 |
+| `aicode.terminal.write(tabId, text, options?)` | 向标签写入输入并回车；`options.appendNewline` 默认 true，文本上限 4000 字符 |
+| `aicode.terminal.list()` | 列出当前插件创建的标签 `{tabId, title, command, state}` |
 
-`guru.bash` 适用于版本检测、状态查询等短命令，不应启动常驻进程或交互式程序。命令执行环境的初始化由终端页负责；未初始化时退出码为 `null`，输出中会包含引导提示。
+`aicode.bash` 适用于版本检测、状态查询等短命令，不应启动常驻进程或交互式程序。命令执行环境的初始化由终端页负责；未初始化时退出码为 `null`，输出中会包含引导提示。
 
 终端输出按偏移轮询；宿主仅保留最近 128 KiB，超出后 `truncated` 为 true。关闭页面不会停止命令；插件停用或卸载时，宿主将关闭其创建的全部标签。
 
@@ -153,34 +168,34 @@ const file = await guru.fs.read(ctx.workspace + '/README.md', {contextKey: ctx.c
 
 | 方法 | 作用 |
 | --- | --- |
-| `guru.chat.listSessions(options?)` | 返回 `{sessions}`；`options.includeSubagents` 默认 false，`options.limit` 默认 50、上限 200 |
-| `guru.chat.createSession(options?)` | 返回 `{session}`；`options.title` 最多 100 字，`options.mode` 仅支持 `build` / `plan`（`auto` 只能由使用者手动选择） |
-| `guru.chat.listMessages(sessionId, options?)` | 返回 `{sessionId, messages, hasMore}`；`options.limit` 默认 50、上限 200，`options.before` / `options.after` 为毫秒时间戳，二者互斥 |
-| `guru.chat.sendMessage(sessionId, text)` | 向会话追加用户消息并启动 AI 轮次；`text` 最多 32000 字符 |
-| `guru.chat.setDraft(text, options?)` | 把文本写入输入框；`options.sessionId` 缺省当前会话，`options.append` 为 true 时追加。需要聊天页存活 |
-| `guru.chat.stop(sessionId)` | 停止该会话正在运行的 AI 轮次 |
-| `guru.chat.openSession(sessionId)` | 把聊天页切换到该会话 |
-| `guru.chat.getSession(sessionId)` | 返回单个会话；`session.contextStartAt` 为毫秒时间戳，`0` 表示从未重置上下文 |
-| `guru.chat.renameSession(sessionId, title)` | 重命名；标题最多 100 字 |
-| `guru.chat.resetSessionContext(sessionId)` | 把发给模型的上下文起点设为晚于该会话已存历史的下一单调时间戳；返回 `{ok, sessionId, contextStartAt}`，旧消息仍保留在历史列表和数据库 |
-| `guru.chat.compactSessionContext(sessionId)` | 生成摘要并标记旧消息已压缩；返回 `{ok, sessionId, compacted}`，运行中的会话返回 `SESSION_BUSY` |
-| `guru.chat.pinSession(sessionId, pinned)` | 置顶/取消置顶 |
-| `guru.chat.deleteSession(sessionId)` | 返回 `{sessionId, accepted}`，表示删除请求已入队；由聊天页取消在途任务并删除会话及消息 |
-| `guru.chat.getRunState(sessionId)` | 返回 `{sessionId, run}`，`run` 含 `running`、`status`、`startedAt`、`finishedAt`、`error?` |
-| `guru.chat.waitForRun(sessionId, options?)` | 等待本轮结束；`options.timeoutMs` 默认 120000、范围 1000–600000；返回 `{timedOut, run}` |
-| `guru.chat.listApprovals(sessionId)` | 返回 `{tool, question, plan}`，分别对应待确认工具、提问与计划审批 |
-| `guru.chat.resolveToolApproval(sessionId, requestId, choice)` | `choice` 为 `once` / `always` / `reject`；`always` 仅在可记忆时可用 |
-| `guru.chat.resolveQuestion(sessionId, requestId, answers)` | `answers` 为 `[{question, selected: [...], customText?}]` |
-| `guru.chat.resolvePlanApproval(sessionId, requestId, choice)` | `choice` 为 `approve` / `refine` |
+| `aicode.chat.listSessions(options?)` | 返回 `{sessions}`；`options.includeSubagents` 默认 false，`options.limit` 默认 50、上限 200 |
+| `aicode.chat.createSession(options?)` | 返回 `{session}`；`options.title` 最多 100 字，`options.mode` 仅支持 `build` / `plan`（`auto` 只能由使用者手动选择） |
+| `aicode.chat.listMessages(sessionId, options?)` | 返回 `{sessionId, messages, hasMore}`；`options.limit` 默认 50、上限 200，`options.before` / `options.after` 为毫秒时间戳，二者互斥 |
+| `aicode.chat.sendMessage(sessionId, text)` | 向会话追加用户消息并启动 AI 轮次；`text` 最多 32000 字符 |
+| `aicode.chat.setDraft(text, options?)` | 把文本写入输入框；`options.sessionId` 缺省当前会话，`options.append` 为 true 时追加。需要聊天页存活 |
+| `aicode.chat.stop(sessionId)` | 停止该会话正在运行的 AI 轮次 |
+| `aicode.chat.openSession(sessionId)` | 把聊天页切换到该会话 |
+| `aicode.chat.getSession(sessionId)` | 返回单个会话；`session.contextStartAt` 为毫秒时间戳，`0` 表示从未重置上下文 |
+| `aicode.chat.renameSession(sessionId, title)` | 重命名；标题最多 100 字 |
+| `aicode.chat.resetSessionContext(sessionId)` | 把发给模型的上下文起点设为晚于该会话已存历史的下一单调时间戳；返回 `{ok, sessionId, contextStartAt}`，旧消息仍保留在历史列表和数据库 |
+| `aicode.chat.compactSessionContext(sessionId)` | 生成摘要并标记旧消息已压缩；返回 `{ok, sessionId, compacted}`，运行中的会话返回 `SESSION_BUSY` |
+| `aicode.chat.pinSession(sessionId, pinned)` | 置顶/取消置顶 |
+| `aicode.chat.deleteSession(sessionId)` | 返回 `{sessionId, accepted}`，表示删除请求已入队；由聊天页取消在途任务并删除会话及消息 |
+| `aicode.chat.getRunState(sessionId)` | 返回 `{sessionId, run}`，`run` 含 `running`、`status`、`startedAt`、`finishedAt`、`error?` |
+| `aicode.chat.waitForRun(sessionId, options?)` | 等待本轮结束；`options.timeoutMs` 默认 120000、范围 1000–600000；返回 `{timedOut, run}` |
+| `aicode.chat.listApprovals(sessionId)` | 返回 `{tool, question, plan}`，分别对应待确认工具、提问与计划审批 |
+| `aicode.chat.resolveToolApproval(sessionId, requestId, choice)` | `choice` 为 `once` / `always` / `reject`；`always` 仅在可记忆时可用 |
+| `aicode.chat.resolveQuestion(sessionId, requestId, answers)` | `answers` 为 `[{question, selected: [...], customText?}]` |
+| `aicode.chat.resolvePlanApproval(sessionId, requestId, choice)` | `choice` 为 `approve` / `refine` |
 
 会话与消息读取仅限当前工作区；跨工作区的会话 id 返回 `SESSION_FORBIDDEN`。`listMessages` 返回的消息包含 `isContextExcluded`，统计真实轮数时应与 `isCompacted`、`isContextSummary`、`isCompactionMarker` 一并排除，并忽略内容为空的 assistant 工具中间态。`sendMessage` / `stop` / `openSession` 需要聊天页 ViewModel 存活（App 主界面存在时即满足），否则返回 `CHAT_UI_UNAVAILABLE`；请求队列已满时返回 `CHAT_BUSY`。常见错误码还包括 `PLUGIN_INACTIVE`、`WORKSPACE_UNAVAILABLE`、`SESSION_NOT_FOUND`、`MODE_UNSUPPORTED` 与 `PARAM_INVALID`。
 
 `sendMessage` 只表示请求已入队，不等待 AI 完成。插件可以监听页面的 `chat.run.finished` 事件、已有的 `agent.run.finished` hook（payload 含 `sessionId`），或调用 `waitForRun` / `listMessages`。消息对象包含 `id`、`role`、`content`、`timestamp`、`toolName`、`isError`、压缩标记、token 计数，以及可选的 `reasoning`（最多 8000 字符）、`toolCalls`（最多 50 条，单条参数最多 4000 字符）与 `attachments`（最多 20 条，不含宿主本地路径）。
 
 ```js
-const created = await guru.chat.createSession({title: '插件快捷提问', mode: 'build'});
-await guru.chat.openSession(created.session.id);
-await guru.chat.sendMessage(created.session.id, '用一句话介绍当前项目');
+const created = await aicode.chat.createSession({title: '插件快捷提问', mode: 'build'});
+await aicode.chat.openSession(created.session.id);
+await aicode.chat.sendMessage(created.session.id, '用一句话介绍当前项目');
 ```
 
 `sendMessage` 启动的 AI 可能调用需要授权的工具。插件页面是全屏 WebView 时，聊天页的授权弹窗不可见；插件应声明 `agent.permission.review` 并在页面内展示允许/拒绝卡片，或调用 `listApprovals` + `resolveToolApproval` 在页面内处理。计划审批与 `AskUserQuestion` 也分别通过 `plan` / `question` 与对应 resolve 方法处理。否则轮次会停在等待授权，直到用户处理或超时。
@@ -189,36 +204,36 @@ await guru.chat.sendMessage(created.session.id, '用一句话介绍当前项目'
 
 ### 模型句柄
 
-声明 `contributes.modelAccess` 后，使用 `guru.model.*` 直接调用已配置模型。方法表、消息格式、流式事件与工具循环统一见[模型句柄与流式调用](/advanced/plugin/model-handles)。
+声明 `contributes.modelAccess` 后，使用 `aicode.model.*` 直接调用已配置模型。方法表、消息格式、流式事件与工具循环统一见[模型句柄与流式调用](/advanced/plugin/model-handles)。
 
 ### 插件提供商
 
-使用 `guru.providers.*` 维护本插件声明的提供商，接口见[模型与凭据维护](/advanced/plugin/shizuku-providers#由插件维护模型与凭据)。这与读取已配置模型的 `model.*` 是两类能力，不需要 `contributes.modelAccess`。
+使用 `aicode.providers.*` 维护本插件声明的提供商，接口见[模型与凭据维护](/advanced/plugin/shizuku-providers#由插件维护模型与凭据)。这与读取已配置模型的 `model.*` 是两类能力，不需要 `contributes.modelAccess`。
 
 ### 工具与 MCP
 
 | 方法 | 作用 |
 | --- | --- |
-| `guru.tools.list(options?)` | 列出宿主注册工具；`options.includeSchema` 为 true 时附带参数 schema |
-| `guru.tools.execute(name, args, options?)` | 代执行一次工具调用；`options.sessionId` / `context` / `timeoutMs` 可选 |
-| `guru.tools.pending(sessionId?)` | 返回 `{approval}`；没有待审批请求时 `approval` 为 `null` |
-| `guru.tools.resolve(requestId, choice)` | 回传审批结果，`choice` 为 `once` / `always` / `reject` |
+| `aicode.tools.list(options?)` | 列出宿主注册工具；`options.includeSchema` 为 true 时附带参数 schema |
+| `aicode.tools.execute(name, args, options?)` | 代执行一次工具调用；`options.sessionId` / `context` / `timeoutMs` 可选 |
+| `aicode.tools.pending(sessionId?)` | 返回 `{approval}`；没有待审批请求时 `approval` 为 `null` |
+| `aicode.tools.resolve(requestId, choice)` | 回传审批结果，`choice` 为 `once` / `always` / `reject` |
 
 `execute` 只接受内置与 MCP 工具，权限策略为 ASK 时挂起等待页面处理，不会弹出聊天页审批框。页面应轮询 `pending` 并自行展示审批条，再调用 `resolve` 回传决定。
 
-会话命名空间、工具范围、结果格式与错误码统一见[工具目录与代执行](/advanced/plugin/tools-runtime#工具目录与代执行)，页面审批用法见[审批流程](/advanced/plugin/model-handles#审批流程)。`guru.mcp.status()` 返回 MCP server 连接状态。
+会话命名空间、工具范围、结果格式与错误码统一见[工具目录与代执行](/advanced/plugin/tools-runtime#工具目录与代执行)，页面审批用法见[审批流程](/advanced/plugin/model-handles#审批流程)。`aicode.mcp.status()` 返回 MCP server 连接状态。
 
 ### 系统、密钥与网络
 
 | 方法 | 作用 |
 | --- | --- |
-| `guru.clipboard.read()` / `write(text)` | 读取或写入系统剪贴板，上限 1 MiB |
-| `guru.share.text(text, {title?})` | 拉起系统分享面板；文本最多 100000 字符 |
-| `guru.ui.openUrl(url)` | 用系统浏览器打开 http/https 链接；最长 4096 字符 |
-| `guru.app.info()` | 返回包名、版本、SDK、语言与前后台状态 |
-| `guru.log.write(level, message, {tag?})` | 写宿主日志；`level` 为 debug/info/warn/error，正文最多 2000 字符 |
-| `guru.secrets.get(key)` / `set(key, value)` / `delete(key)` / `list()` | 插件私有加密键值存储；值最多 64 KiB，`list` 只返回键名 |
-| `guru.http.request({url, method?, headers?, body?, timeout?})` | 宿主代理 HTTP 请求；仅 http/https，不跟随重定向，不注入宿主凭据；响应体上限 1 MiB |
+| `aicode.clipboard.read()` / `write(text)` | 读取或写入系统剪贴板，上限 1 MiB |
+| `aicode.share.text(text, {title?})` | 拉起系统分享面板；文本最多 100000 字符 |
+| `aicode.ui.openUrl(url)` | 用系统浏览器打开 http/https 链接；最长 4096 字符 |
+| `aicode.app.info()` | 返回包名、版本、SDK、语言与前后台状态 |
+| `aicode.log.write(level, message, {tag?})` | 写宿主日志；`level` 为 debug/info/warn/error，正文最多 2000 字符 |
+| `aicode.secrets.get(key)` / `set(key, value)` / `delete(key)` / `list()` | 插件私有加密键值存储；值最多 64 KiB，`list` 只返回键名 |
+| `aicode.http.request({url, method?, headers?, body?, timeout?})` | 宿主代理 HTTP 请求；仅 http/https，不跟随重定向，不注入宿主凭据；响应体上限 1 MiB |
 
 密钥值由 Android Keystore 加密后存放在插件私有目录，明文只在请求瞬间存在于内存；不要在 `data://` 明文保存 API Key。HTTP 请求的 headers 由插件自行提供，插件应避免把密钥写进日志。
 
@@ -226,23 +241,23 @@ await guru.chat.sendMessage(created.session.id, '用一句话介绍当前项目'
 
 | 方法 | 作用 |
 | --- | --- |
-| `guru.invoke(handler, args)` | 调用同一插件常驻进程的 handler，返回其 `result` |
+| `aicode.invoke(handler, args)` | 调用同一插件常驻进程的 handler，返回其 `result` |
 
 仅允许调用当前页面对应插件的进程，不可跨插件。宿主会按需启动插件 runtime，单次等待上限为 60 秒。插件进程需处理 `ui.invoke`。
 
 ### Shizuku
 
-使用 `guru.shizuku.exec` 执行 Android 命令，声明、授权与参数见 [Shizuku](/advanced/plugin/shizuku-providers#shizuku)。
+使用 `aicode.shizuku.exec` 执行 Android 命令，声明、授权与参数见 [Shizuku](/advanced/plugin/shizuku-providers#shizuku)。
 
 ### 浮层
 
-使用 `guru.overlay.*` 管理窗口、尺寸、拖拽和消息，接口与浮层专用限制见[系统浮层](/advanced/plugin/overlay)。
+使用 `aicode.overlay.*` 管理窗口、尺寸、拖拽和消息，接口与浮层专用限制见[系统浮层](/advanced/plugin/overlay)。
 
 ### 事件
 
 | 方法 | 作用 |
 | --- | --- |
-| `guru.events.on(handler)` | 监听插件进程推送的事件和宿主生命周期事件，返回取消订阅函数 |
+| `aicode.events.on(handler)` | 监听插件进程推送的事件和宿主生命周期事件，返回取消订阅函数 |
 
 事件包括插件进程推送、文件订阅 `fs.changed`、页面生命周期 `ui.lifecycle`、对话运行以及宿主的工作区、App 前后台和会话状态变化。详细用法参见[页面样式、组件与事件](/advanced/plugin/ui-components)。
 
@@ -251,13 +266,13 @@ await guru.chat.sendMessage(created.session.id, '用一句话介绍当前项目'
 返回键按以下顺序处理：
 
 1. WebView 自身历史（如 hash 路由）；
-2. `guru.ui.onBack` 注册的处理器，后注册的优先；
+2. `aicode.ui.onBack` 注册的处理器，后注册的优先；
 3. 退出插件页。
 
-页面存在多层视图时，使用 `onBack` 接管返回；回到最外层时返回 `false`，交由宿主退出。顶栏自绘的返回按钮应在首页调用 `guru.ui.close()`，在子页调用自身的路由返回。
+页面存在多层视图时，使用 `onBack` 接管返回；回到最外层时返回 `false`，交由宿主退出。顶栏自绘的返回按钮应在首页调用 `aicode.ui.close()`，在子页调用自身的路由返回。
 
 ```js
-const off = await guru.ui.onBack(() => {
+const off = await aicode.ui.onBack(() => {
   if (drawerOpen) {
     drawerOpen = false;
     return true;
@@ -271,8 +286,8 @@ const off = await guru.ui.onBack(() => {
 | 页面（WebView） | 插件运行时（容器进程） |
 | --- | --- |
 | 具有 DOM，适合表单、列表、预览和交互 | 不具有 DOM，适合文件处理、后台任务与跨页面共享状态 |
-| 通过 `guru.fs` 等宿主桥访问执行环境 | 通过 SDK 的 `hostCall` 或进程自身能力处理逻辑 |
-| 用 `guru.invoke` 调用同插件 handler | 响应 `ui.invoke`，也可主动推送页面事件 |
+| 通过 `aicode.fs` 等宿主桥访问执行环境 | 通过 SDK 的 `hostCall` 或进程自身能力处理逻辑 |
+| 用 `aicode.invoke` 调用同插件 handler | 响应 `ui.invoke`，也可主动推送页面事件 |
 
 关闭页面不会停止运行时，进程回收与常驻行为见[运行时入口](/advanced/plugin/tools-runtime#运行时入口)。配置页的 Vue 写法统一见[单文件组件](/advanced/plugin/source-build#单文件组件)。
 

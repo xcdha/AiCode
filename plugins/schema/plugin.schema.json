@@ -31,7 +31,9 @@
       "pattern": "^[a-z㐀-䶿一-鿿][a-z0-9-㐀-䶿一-鿿]{0,31}[.][a-z㐀-䶿一-鿿][a-z0-9-㐀-䶿一-鿿]{0,31}(?![\\s\\S])",
       "description": "全局唯一标识，形如 publisher.name；两段均以小写英文字母或汉字开头，后续允许小写英文字母、数字、连字符或汉字，每段最多 32 个字符。"
     },
-    "name": { "$ref": "#/$defs/localizedText80" },
+    "name": {
+      "$ref": "#/$defs/localizedText80"
+    },
     "version": {
       "type": "string",
       "pattern": "^\\d+\\.\\d+\\.\\d+([-+][0-9A-Za-z.-]+)?$",
@@ -48,8 +50,13 @@
       "pattern": "^https://",
       "description": "必须是 https 地址，且带主机名与路径，不能含账号、查询串或锚点。"
     },
-    "description": { "$ref": "#/$defs/localizedText600" },
-    "license": { "type": "string", "maxLength": 100 },
+    "description": {
+      "$ref": "#/$defs/localizedText600"
+    },
+    "license": {
+      "type": "string",
+      "maxLength": 100
+    },
     "icon": {
       "type": "string",
       "description": "内置图标标识符，或以 .png / .webp 结尾的包内相对路径。"
@@ -57,7 +64,9 @@
     "engines": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["pluginApi"],
+      "required": [
+        "pluginApi"
+      ],
       "properties": {
         "pluginApi": {
           "type": "string",
@@ -69,24 +78,44 @@
     "runtime": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "entry"],
+      "required": [
+        "type",
+        "entry"
+      ],
       "description": "进程运行时。声明了 tools / hooks / executionBackends / workflows / sessions / 带 handler 的 uiEntries 时必须提供。",
       "properties": {
-        "type": { "enum": ["javascript", "python"] },
-        "entry": { "$ref": "#/$defs/packagePath" },
+        "type": {
+          "enum": [
+            "javascript",
+            "python"
+          ]
+        },
+        "entry": {
+          "$ref": "#/$defs/packagePath"
+        },
         "command": {
           "type": "array",
           "maxItems": 16,
-          "items": { "type": "string", "maxLength": 200 },
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          },
           "description": "覆盖启动命令，直接交给 execve，不经 shell。"
         },
         "dependencies": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["tool", "file"],
+          "required": [
+            "tool",
+            "file"
+          ],
           "properties": {
-            "tool": { "type": "string" },
-            "file": { "$ref": "#/$defs/packagePath" }
+            "tool": {
+              "type": "string"
+            },
+            "file": {
+              "$ref": "#/$defs/packagePath"
+            }
           }
         },
         "resident": {
@@ -95,26 +124,53 @@
         }
       }
     },
-    "configPage": { "$ref": "#/$defs/packagePath" },
+    "configPage": {
+      "$ref": "#/$defs/packagePath"
+    },
     "contributes": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "configPage": { "$ref": "#/$defs/packagePath" },
+        "configPage": {
+          "$ref": "#/$defs/packagePath"
+        },
+        "themes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/themeRef"
+          },
+          "description": "纯资源主题包的唯一贡献；各 id 不能重复，也不能声明 runtime、configPage 或其他贡献。"
+        },
         "skills": {
           "type": "array",
           "maxItems": 64,
-          "items": { "$ref": "#/$defs/contributionRef" }
+          "items": {
+            "$ref": "#/$defs/contributionRef"
+          }
         },
         "agents": {
           "type": "array",
           "maxItems": 64,
-          "items": { "$ref": "#/$defs/contributionRef" }
+          "items": {
+            "$ref": "#/$defs/contributionRef"
+          }
+        },
+        "languages": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/language"
+          }
         },
         "mcp": {
           "type": "array",
           "maxItems": 64,
-          "items": { "$ref": "#/$defs/contributionRef" }
+          "items": {
+            "$ref": "#/$defs/contributionRef"
+          }
         },
         "tools": {
           "type": "array",
@@ -122,13 +178,29 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["id", "title", "description", "inputSchema", "handler"],
+            "required": [
+              "id",
+              "title",
+              "description",
+              "inputSchema",
+              "handler"
+            ],
             "properties": {
-              "id": { "$ref": "#/$defs/localId" },
-              "title": { "$ref": "#/$defs/localizedText80" },
-              "description": { "$ref": "#/$defs/localizedText600" },
-              "inputSchema": { "$ref": "#/$defs/packagePath" },
-              "handler": { "$ref": "#/$defs/handlerName" }
+              "id": {
+                "$ref": "#/$defs/localId"
+              },
+              "title": {
+                "$ref": "#/$defs/localizedText80"
+              },
+              "description": {
+                "$ref": "#/$defs/localizedText600"
+              },
+              "inputSchema": {
+                "$ref": "#/$defs/packagePath"
+              },
+              "handler": {
+                "$ref": "#/$defs/handlerName"
+              }
             }
           }
         },
@@ -138,13 +210,27 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["id", "event", "handler"],
+            "required": [
+              "id",
+              "event",
+              "handler"
+            ],
             "properties": {
-              "id": { "$ref": "#/$defs/localId" },
-              "event": { "$ref": "#/$defs/hookEvent" },
-              "handler": { "$ref": "#/$defs/handlerName" },
+              "id": {
+                "$ref": "#/$defs/localId"
+              },
+              "event": {
+                "$ref": "#/$defs/hookEvent"
+              },
+              "handler": {
+                "$ref": "#/$defs/handlerName"
+              },
               "mode": {
-                "enum": ["observe", "transform", "review"],
+                "enum": [
+                  "observe",
+                  "transform",
+                  "review"
+                ],
                 "default": "observe",
                 "description": "只读观察 / 可改写 payload / 可参与审批判定。部分事件只接受特定模式。"
               }
@@ -157,15 +243,36 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["id", "slot", "title"],
+            "required": [
+              "id",
+              "slot",
+              "title"
+            ],
             "properties": {
-              "id": { "$ref": "#/$defs/localId" },
-              "slot": { "$ref": "#/$defs/uiSlot" },
-              "title": { "$ref": "#/$defs/localizedText80" },
-              "page": { "$ref": "#/$defs/packagePath" },
-              "handler": { "$ref": "#/$defs/handlerName" },
-              "confirm": { "type": "boolean" },
-              "icon": { "type": "string" }
+              "id": {
+                "$ref": "#/$defs/localId"
+              },
+              "slot": {
+                "$ref": "#/$defs/uiSlot"
+              },
+              "title": {
+                "$ref": "#/$defs/localizedText80"
+              },
+              "page": {
+                "$ref": "#/$defs/packagePath"
+              },
+              "handler": {
+                "$ref": "#/$defs/handlerName"
+              },
+              "confirm": {
+                "type": "boolean"
+              },
+              "icon": {
+                "type": "string"
+              },
+              "when": {
+                "$ref": "#/$defs/uiEntryWhen"
+              }
             }
           }
         },
@@ -175,14 +282,33 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["id", "title", "description", "pageFile"],
+            "required": [
+              "id",
+              "title",
+              "description",
+              "pageFile"
+            ],
             "properties": {
-              "id": { "$ref": "#/$defs/localId" },
-              "title": { "$ref": "#/$defs/localizedText80" },
-              "description": { "$ref": "#/$defs/localizedText600" },
-              "icon": { "type": "string", "maxLength": 32 },
-              "category": { "type": "string", "maxLength": 32 },
-              "pageFile": { "$ref": "#/$defs/packagePath" }
+              "id": {
+                "$ref": "#/$defs/localId"
+              },
+              "title": {
+                "$ref": "#/$defs/localizedText80"
+              },
+              "description": {
+                "$ref": "#/$defs/localizedText600"
+              },
+              "icon": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "category": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "pageFile": {
+                "$ref": "#/$defs/packagePath"
+              }
             }
           }
         },
@@ -192,13 +318,31 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["id", "name", "description", "format", "baseUrl"],
+            "required": [
+              "id",
+              "name",
+              "description",
+              "format",
+              "baseUrl"
+            ],
             "properties": {
-              "id": { "$ref": "#/$defs/localId" },
-              "name": { "$ref": "#/$defs/localizedText80" },
-              "description": { "$ref": "#/$defs/localizedText600" },
-              "format": { "const": "openai" },
-              "baseUrl": { "type": "string", "maxLength": 2048, "pattern": "^https?://" }
+              "id": {
+                "$ref": "#/$defs/localId"
+              },
+              "name": {
+                "$ref": "#/$defs/localizedText80"
+              },
+              "description": {
+                "$ref": "#/$defs/localizedText600"
+              },
+              "format": {
+                "const": "openai"
+              },
+              "baseUrl": {
+                "type": "string",
+                "maxLength": 2048,
+                "pattern": "^https?://"
+              }
             }
           }
         },
@@ -208,59 +352,183 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["id", "title", "handlers"],
+            "required": [
+              "id",
+              "title",
+              "handlers"
+            ],
             "allOf": [
               {
                 "if": {
-                  "required": ["capabilities"],
-                  "properties": { "capabilities": { "required": ["filesystem"], "properties": { "filesystem": { "const": false } } } }
+                  "required": [
+                    "capabilities"
+                  ],
+                  "properties": {
+                    "capabilities": {
+                      "required": [
+                        "filesystem"
+                      ],
+                      "properties": {
+                        "filesystem": {
+                          "const": false
+                        }
+                      }
+                    }
+                  }
                 },
-                "else": { "properties": { "handlers": { "required": ["fs"] } } }
+                "else": {
+                  "properties": {
+                    "handlers": {
+                      "required": [
+                        "fs"
+                      ]
+                    }
+                  }
+                }
               },
               {
                 "if": {
-                  "required": ["capabilities"],
-                  "properties": { "capabilities": { "required": ["command"], "properties": { "command": { "const": false } } } }
+                  "required": [
+                    "capabilities"
+                  ],
+                  "properties": {
+                    "capabilities": {
+                      "required": [
+                        "command"
+                      ],
+                      "properties": {
+                        "command": {
+                          "const": false
+                        }
+                      }
+                    }
+                  }
                 },
-                "else": { "properties": { "handlers": { "required": ["exec"] } } }
+                "else": {
+                  "properties": {
+                    "handlers": {
+                      "required": [
+                        "exec"
+                      ]
+                    }
+                  }
+                }
               },
               {
                 "if": {
-                  "required": ["capabilities"],
-                  "properties": { "capabilities": { "required": ["terminal"], "properties": { "terminal": { "const": true } } } }
-                },
-                "then": { "properties": { "handlers": { "required": ["terminal"] } } }
-              },
-              {
-                "if": {
-                  "required": ["capabilities"],
-                  "properties": { "capabilities": { "required": ["projectConfigLocation"], "properties": { "projectConfigLocation": { "const": "workspaceDir" } } } }
+                  "required": [
+                    "capabilities"
+                  ],
+                  "properties": {
+                    "capabilities": {
+                      "required": [
+                        "terminal"
+                      ],
+                      "properties": {
+                        "terminal": {
+                          "const": true
+                        }
+                      }
+                    }
+                  }
                 },
                 "then": {
-                  "properties": { "capabilities": { "required": ["isRemoteEnvironment"], "properties": { "isRemoteEnvironment": { "const": false } } } }
+                  "properties": {
+                    "handlers": {
+                      "required": [
+                        "terminal"
+                      ]
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "capabilities"
+                  ],
+                  "properties": {
+                    "capabilities": {
+                      "required": [
+                        "projectConfigLocation"
+                      ],
+                      "properties": {
+                        "projectConfigLocation": {
+                          "const": "workspaceDir"
+                        }
+                      }
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "capabilities": {
+                      "required": [
+                        "isRemoteEnvironment"
+                      ],
+                      "properties": {
+                        "isRemoteEnvironment": {
+                          "const": false
+                        }
+                      }
+                    }
+                  }
                 }
               }
             ],
             "properties": {
-              "id": { "$ref": "#/$defs/localId" },
-              "title": { "$ref": "#/$defs/localizedText80" },
-              "description": { "$ref": "#/$defs/localizedText600" },
+              "id": {
+                "$ref": "#/$defs/localId"
+              },
+              "title": {
+                "$ref": "#/$defs/localizedText80"
+              },
+              "description": {
+                "$ref": "#/$defs/localizedText600"
+              },
               "capabilities": {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "filesystem": { "type": "boolean", "default": true },
-                  "command": { "type": "boolean", "default": true },
-                  "terminal": { "type": "boolean", "default": false },
-                  "fileWatch": { "const": false, "default": false, "description": "插件文件监听当前未开放，只能为 false。" },
-                  "portForward": { "const": false, "default": false, "description": "插件端口转发当前未开放，只能为 false。" },
-                  "isRemoteEnvironment": { "type": "boolean", "default": true },
+                  "filesystem": {
+                    "type": "boolean",
+                    "default": true
+                  },
+                  "command": {
+                    "type": "boolean",
+                    "default": true
+                  },
+                  "terminal": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "fileWatch": {
+                    "const": false,
+                    "default": false,
+                    "description": "插件文件监听当前未开放，只能为 false。"
+                  },
+                  "portForward": {
+                    "const": false,
+                    "default": false,
+                    "description": "插件端口转发当前未开放，只能为 false。"
+                  },
+                  "isRemoteEnvironment": {
+                    "type": "boolean",
+                    "default": true
+                  },
                   "workspaceDiscovery": {
-                    "enum": ["scan", "register", "hybrid"],
+                    "enum": [
+                      "scan",
+                      "register",
+                      "hybrid"
+                    ],
                     "default": "scan"
                   },
                   "projectConfigLocation": {
-                    "enum": ["workspaceDir", "appPrivateDir"],
+                    "enum": [
+                      "workspaceDir",
+                      "appPrivateDir"
+                    ],
                     "default": "appPrivateDir"
                   }
                 }
@@ -269,15 +537,33 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "fs": { "$ref": "#/$defs/handlerName" },
-                  "exec": { "$ref": "#/$defs/handlerName" },
-                  "execStream": { "$ref": "#/$defs/handlerName" },
-                  "execHealth": { "$ref": "#/$defs/handlerName" },
-                  "terminal": { "$ref": "#/$defs/handlerName" },
-                  "workspaceList": { "$ref": "#/$defs/handlerName" },
-                  "workspaceCreate": { "$ref": "#/$defs/handlerName" },
-                  "workspaceDelete": { "$ref": "#/$defs/handlerName" },
-                  "workspaceSelect": { "$ref": "#/$defs/handlerName" }
+                  "fs": {
+                    "$ref": "#/$defs/handlerName"
+                  },
+                  "exec": {
+                    "$ref": "#/$defs/handlerName"
+                  },
+                  "execStream": {
+                    "$ref": "#/$defs/handlerName"
+                  },
+                  "execHealth": {
+                    "$ref": "#/$defs/handlerName"
+                  },
+                  "terminal": {
+                    "$ref": "#/$defs/handlerName"
+                  },
+                  "workspaceList": {
+                    "$ref": "#/$defs/handlerName"
+                  },
+                  "workspaceCreate": {
+                    "$ref": "#/$defs/handlerName"
+                  },
+                  "workspaceDelete": {
+                    "$ref": "#/$defs/handlerName"
+                  },
+                  "workspaceSelect": {
+                    "$ref": "#/$defs/handlerName"
+                  }
                 }
               }
             }
@@ -289,30 +575,62 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["id", "title", "handlers"],
+            "required": [
+              "id",
+              "title",
+              "handlers"
+            ],
             "properties": {
-              "id": { "$ref": "#/$defs/localId" },
-              "title": { "$ref": "#/$defs/localizedText80" },
-              "description": { "$ref": "#/$defs/localizedText600" },
+              "id": {
+                "$ref": "#/$defs/localId"
+              },
+              "title": {
+                "$ref": "#/$defs/localizedText80"
+              },
+              "description": {
+                "$ref": "#/$defs/localizedText600"
+              },
               "capabilities": {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "streaming": { "type": "boolean" },
-                  "tools": { "type": "boolean" },
-                  "compaction": { "type": "boolean" },
-                  "titleGeneration": { "type": "boolean" }
+                  "streaming": {
+                    "type": "boolean"
+                  },
+                  "tools": {
+                    "type": "boolean"
+                  },
+                  "compaction": {
+                    "type": "boolean"
+                  },
+                  "titleGeneration": {
+                    "type": "boolean"
+                  },
+                  "attachments": {
+                    "type": "boolean"
+                  }
                 }
               },
               "handlers": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["startTurn", "cancelTurn"],
+                "required": [
+                  "startTurn",
+                  "cancelTurn"
+                ],
                 "properties": {
-                  "startTurn": { "$ref": "#/$defs/handlerName" },
-                  "cancelTurn": { "$ref": "#/$defs/handlerName" },
-                  "compact": { "$ref": "#/$defs/handlerName" },
-                  "generateTitle": { "$ref": "#/$defs/handlerName" }
+                  "startTurn": {
+                    "$ref": "#/$defs/handlerName"
+                  },
+                  "cancelTurn": {
+                    "$ref": "#/$defs/handlerName"
+                  },
+                  "compact": {
+                    "$ref": "#/$defs/handlerName"
+                  },
+                  "generateTitle": {
+                    "$ref": "#/$defs/handlerName"
+                  }
                 }
               }
             }
@@ -324,55 +642,150 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["id", "title", "handlers"],
+            "required": [
+              "id",
+              "title",
+              "handlers"
+            ],
             "properties": {
-              "id": { "$ref": "#/$defs/localId" },
-              "title": { "$ref": "#/$defs/localizedText80" },
-              "description": { "$ref": "#/$defs/localizedText600" },
+              "id": {
+                "$ref": "#/$defs/localId"
+              },
+              "title": {
+                "$ref": "#/$defs/localizedText80"
+              },
+              "description": {
+                "$ref": "#/$defs/localizedText600"
+              },
               "handlers": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["readMessages"],
+                "required": [
+                  "readMessages"
+                ],
                 "properties": {
-                  "refresh": { "$ref": "#/$defs/handlerName" },
-                  "readMessages": { "$ref": "#/$defs/handlerName" },
-                  "createSession": { "$ref": "#/$defs/handlerName" },
-                  "deleteSession": { "$ref": "#/$defs/handlerName" },
-                  "renameSession": { "$ref": "#/$defs/handlerName" },
-                  "pinSession": { "$ref": "#/$defs/handlerName" }
+                  "refresh": {
+                    "$ref": "#/$defs/handlerName"
+                  },
+                  "readMessages": {
+                    "$ref": "#/$defs/handlerName"
+                  },
+                  "createSession": {
+                    "$ref": "#/$defs/handlerName"
+                  },
+                  "deleteSession": {
+                    "$ref": "#/$defs/handlerName"
+                  },
+                  "renameSession": {
+                    "$ref": "#/$defs/handlerName"
+                  },
+                  "pinSession": {
+                    "$ref": "#/$defs/handlerName"
+                  },
+                  "watchMessages": {
+                    "$ref": "#/$defs/handlerName"
+                  },
+                  "readAttachment": {
+                    "$ref": "#/$defs/handlerName"
+                  }
                 }
               }
             }
           }
         },
-        "shizuku": { "$ref": "#/$defs/purposeRef" },
-        "backup": { "$ref": "#/$defs/purposeRef" },
-        "modelAccess": { "$ref": "#/$defs/purposeRef" },
+        "shizuku": {
+          "$ref": "#/$defs/purposeRef"
+        },
+        "backup": {
+          "$ref": "#/$defs/purposeRef"
+        },
+        "modelAccess": {
+          "$ref": "#/$defs/purposeRef"
+        },
         "overlay": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["purpose"],
+          "required": [
+            "purpose"
+          ],
           "properties": {
-            "purpose": { "type": "string", "maxLength": 200 },
+            "purpose": {
+              "type": "string",
+              "maxLength": 200
+            },
             "surfaces": {
               "type": "array",
               "maxItems": 3,
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["id", "page"],
+                "required": [
+                  "id",
+                  "page"
+                ],
                 "properties": {
-                  "id": { "$ref": "#/$defs/localId" },
-                  "page": { "$ref": "#/$defs/packagePath" },
-                  "width": { "type": "integer", "minimum": 48, "maximum": 720 },
-                  "height": { "type": "integer", "minimum": 48, "maximum": 1200 },
-                  "draggable": { "type": "boolean" },
-                  "snap": { "enum": ["none", "x", "y", "both"] }
+                  "id": {
+                    "$ref": "#/$defs/localId"
+                  },
+                  "page": {
+                    "$ref": "#/$defs/packagePath"
+                  },
+                  "width": {
+                    "type": "integer",
+                    "minimum": 48,
+                    "maximum": 720
+                  },
+                  "height": {
+                    "type": "integer",
+                    "minimum": 48,
+                    "maximum": 1200
+                  },
+                  "draggable": {
+                    "type": "boolean"
+                  },
+                  "snap": {
+                    "enum": [
+                      "none",
+                      "x",
+                      "y",
+                      "both"
+                    ]
+                  }
                 }
               }
             }
           }
         }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "contributes": {
+        "required": [
+          "themes"
+        ]
+      }
+    }
+  },
+  "then": {
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "runtime"
+          ]
+        },
+        {
+          "required": [
+            "configPage"
+          ]
+        }
+      ]
+    },
+    "properties": {
+      "contributes": {
+        "maxProperties": 1
       }
     }
   },
@@ -390,13 +803,15 @@
     "packagePath": {
       "type": "string",
       "maxLength": 200,
-      "pattern": "^(?!/)(?!.*\\.\\.)(?!.*\\\\)[^\\u0000]+$",
-      "description": "包内相对路径：不以 / 开头，不含 .. 或反斜杠，最长 200 字符。"
+      "pattern": "^(?!/)(?!.*\\\\)(?!.*[\\u0000-\\u001f\\u007f-\\u009f])(?:(?!\\.{1,2}(?:/|$))[^/]+)(?:/(?:(?!\\.{1,2}(?:/|$))[^/]+)){0,7}(?![\\s\\S])",
+      "description": "包内规范相对路径：最多 8 段、每段非空，不含绝对路径、`.` / `..` 段、反斜杠或控制字符，最长 200 字符。"
     },
     "purposeRef": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["purpose"],
+      "required": [
+        "purpose"
+      ],
       "properties": {
         "purpose": {
           "type": "string",
@@ -408,11 +823,167 @@
     "contributionRef": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "file"],
+      "required": [
+        "id",
+        "file"
+      ],
       "properties": {
-        "id": { "$ref": "#/$defs/localId" },
-        "file": { "$ref": "#/$defs/packagePath" }
+        "id": {
+          "$ref": "#/$defs/localId"
+        },
+        "file": {
+          "$ref": "#/$defs/packagePath"
+        }
       }
+    },
+    "themeRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "file"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/localId"
+        },
+        "file": {
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^(?:(?!\\.{1,2}/)[^/\\\\\\u0000-\\u001f\\u007f-\\u009f]+/){0,7}[^/\\\\\\u0000-\\u001f\\u007f-\\u009f]*\\.[jJ][sS][oO][nN](?![\\s\\S])",
+          "description": "包内 .json 相对路径，层级最多 8；不能包含空段、`.` / `..` 段、反斜杠或控制字符。",
+          "allOf": [
+            {
+              "$ref": "#/$defs/packagePath"
+            }
+          ]
+        }
+      }
+    },
+    "language": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "scopeName",
+        "grammar"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/localId"
+        },
+        "name": {
+          "$ref": "#/$defs/localizedText80"
+        },
+        "scopeName": {
+          "type": "string",
+          "pattern": "^(source|text)\\.[A-Za-z0-9_+.-]{1,120}$",
+          "description": "TextMate scope，如 source.zig；不能与内置或其它已启用插件重复。"
+        },
+        "grammar": {
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "\\.[Jj][sS][oO][nN](?![\\s\\S])",
+          "description": "包内 TextMate grammar JSON 文件，单文件不超过 2 MiB。",
+          "allOf": [
+            {
+              "$ref": "#/$defs/packagePath"
+            }
+          ]
+        },
+        "extensions": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_+-]{1,20}$"
+          },
+          "description": "宿主会 trim 并转为小写；规范形式不带点，如 zig、zon。"
+        },
+        "filenames": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.+-]{1,64}$"
+          },
+          "description": "宿主会 trim；规范形式为精确匹配的文件名，如 build.zig.zon。"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "extensions"
+          ],
+          "properties": {
+            "extensions": {
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "filenames"
+          ],
+          "properties": {
+            "filenames": {
+              "minItems": 1
+            }
+          }
+        }
+      ]
+    },
+    "uiEntryWhen": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "extensions": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_+-]{1,20}$"
+          },
+          "description": "宿主会 trim 并转为小写；规范形式不带点。"
+        },
+        "filenames": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.+-]{1,64}$"
+          },
+          "description": "精确匹配的文件名。"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "extensions"
+          ],
+          "properties": {
+            "extensions": {
+              "minItems": 1
+            }
+          }
+        },
+        {
+          "required": [
+            "filenames"
+          ],
+          "properties": {
+            "filenames": {
+              "minItems": 1
+            }
+          }
+        }
+      ],
+      "description": "仅 editor.selection.menu 支持；按当前文件扩展名/文件名决定是否显示入口。"
     },
     "uiSlot": {
       "enum": [
@@ -443,6 +1014,7 @@
         "chat.mode.changed",
         "chat.messages.changed",
         "chat.approval.changed",
+        "chat.message.display",
         "agent.run.started",
         "agent.run.finished",
         "agent.request.started",
@@ -466,15 +1038,25 @@
     "localizedText80": {
       "description": "纯字符串，或 { default, \"zh-CN\": … } 形式的本地化对象；单条文本上限 80。没有 default 时宿主回退到 en，再回退到第一个值。",
       "oneOf": [
-        { "type": "string", "maxLength": 80 },
-        { "$ref": "#/$defs/localizedObject80" }
+        {
+          "type": "string",
+          "maxLength": 80
+        },
+        {
+          "$ref": "#/$defs/localizedObject80"
+        }
       ]
     },
     "localizedText600": {
       "description": "纯字符串，或 { default, \"zh-CN\": … } 形式的本地化对象；单条文本上限 600，可含换行。",
       "oneOf": [
-        { "type": "string", "maxLength": 600 },
-        { "$ref": "#/$defs/localizedObject600" }
+        {
+          "type": "string",
+          "maxLength": 600
+        },
+        {
+          "$ref": "#/$defs/localizedObject600"
+        }
       ]
     },
     "localizedObject80": {
@@ -482,7 +1064,10 @@
       "minProperties": 1,
       "maxProperties": 16,
       "patternProperties": {
-        "^([Dd]efault|[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*)$": { "type": "string", "maxLength": 80 }
+        "^([Dd]efault|[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*)$": {
+          "type": "string",
+          "maxLength": 80
+        }
       },
       "additionalProperties": false,
       "description": "键是 default 或语言标签（zh-CN、en…），全部为字符串；zh_CN 与 zh-cn 视为同一个。"
@@ -492,7 +1077,10 @@
       "minProperties": 1,
       "maxProperties": 16,
       "patternProperties": {
-        "^([Dd]efault|[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*)$": { "type": "string", "maxLength": 600 }
+        "^([Dd]efault|[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*)$": {
+          "type": "string",
+          "maxLength": 600
+        }
       },
       "additionalProperties": false
     }

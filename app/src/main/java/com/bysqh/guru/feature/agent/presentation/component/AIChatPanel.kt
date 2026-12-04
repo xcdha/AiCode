@@ -75,6 +75,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bysqh.guru.R
 import com.bysqh.guru.core.theme.Spacing
@@ -83,10 +84,14 @@ import com.bysqh.guru.core.ui.LocalImageViewer
 import com.bysqh.guru.core.ui.readableContentMaxWidth
 import com.bysqh.guru.core.ui.rememberImageViewerState
 import com.bysqh.guru.core.ui.rememberViewerDecodeSpec
+import com.bysqh.guru.feature.agent.domain.tool.question.PendingUserQuestion
 import com.bysqh.guru.feature.agent.domain.tool.question.UserQuestionAnswer
 import com.bysqh.guru.feature.agent.presentation.AgentUIMessage
 import com.bysqh.guru.feature.agent.presentation.AgentUIState
 import com.bysqh.guru.feature.agent.presentation.AIAgentViewModel
+import com.bysqh.guru.feature.agent.presentation.ChatDisplayViewModel
+import com.bysqh.guru.feature.agent.presentation.EnqueueAgentRequestResult
+import com.bysqh.guru.feature.agent.presentation.run.RewindContextUsage
 import com.bysqh.guru.feature.agent.presentation.MessageRole
 import com.bysqh.guru.feature.agent.presentation.QueuedRequest
 import com.bysqh.guru.feature.agent.presentation.StreamingAssistantMessage
@@ -101,7 +106,6 @@ import com.bysqh.guru.feature.settings.domain.model.ProviderDashboardState
 import com.bysqh.guru.feature.settings.domain.model.modelMetadataKey
 import com.bysqh.guru.feature.workspace.domain.WorkspacePathMapper
 import com.bysqh.guru.feature.workspace.presentation.WorkspaceViewModel
-import com.bysqh.guru.feature.agent.presentation.run.RewindContextUsage
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ArrowDown
 import java.io.File
@@ -482,6 +486,12 @@ internal fun flattenChatProcesses(items: List<ChatRenderItem>): List<ChatRenderI
     }
 }
 
+private data class QuestionPanelState(
+    val question: PendingUserQuestion,
+    val sourceLabel: String?,
+    val external: Boolean
+)
+
 /** 一轮任务：轮首用户消息 + 其后的全部消息（助手 / 工具 / 压缩卡片等）。 */
 private class ChatTurn(
     val key: String,
@@ -532,6 +542,20 @@ private fun AgentUIMessage.isSystemCardInTurn(): Boolean =
 /** 能否作为一轮的「结果」：最后一条有可见正文的普通助手消息（系统卡片不算，见 [isSystemCardInTurn]）。 */
 private fun AgentUIMessage.isResultCandidate(): Boolean =
     role == MessageRole.ASSISTANT && !isSystemCardInTurn() && content.hasVisibleContent()
+
+/**
+ * 只把普通、已完成、未拆块的助手正文交给显示转化；流式尾部、思考、工具、用户、
+ * 压缩卡片、后台通知与外部会话不进入该链路。
+ */
+private fun AgentUIMessage.isChatDisplayCandidate(contentSlice: String?): Boolean =
+    role == MessageRole.ASSISTANT &&
+        contentSlice == null &&
+        content.hasVisibleContent() &&
+        !isError &&
+        !isCompactionMarker &&
+        !isContextSummary &&
+        !isCompactionFailure &&
+        !isBackgroundNotification
 
 /**
  * 轮内「过程」项（保持原序）：思考、连续工具调用分组、中间助手正文、后台通知条与压缩卡片。
@@ -742,6 +766,14 @@ fun AIChatPanel(
     val subAgentCards by viewModel.subAgentCards.collectAsStateWithLifecycle()
 
     val currentSessionId by viewModel.currentSessionId.collectAsStateWithLifecycle()
+    // 显示投影只服务本机会话；单独 collect 一份避免与下方外部会话问答状态的作用域交叉。
+    val displayExternalSession by viewModel.activeExternalSession.collectAsStateWithLifecycle()
+    // 插件聊天显示转化：只在当前本机会话的已完成助手消息上做纯文本投影，不写回消息本身。
+    val chatDisplayViewModel: ChatDisplayViewModel = hiltViewModel()
+    val chatDisplays by chatDisplayViewModel.displays.collectAsStateWithLifecycle()
+    val chatDisplayActive by chatDisplayViewModel.active.collectAsStateWithLifecycle()
+    val chatDisplayRevision by chatDisplayViewModel.revision.collectAsStateWithLifecycle()
+    LaunchedEffect(currentSessionId) { chatDisplayViewModel.setSession(currentSessionId) }
     // 工具卡片入场调度：只排本次浏览期间新追加到尾部的 TOOL 消息，逐个错开淡入。
     // 换会话时调度器重建，新会话的存量消息不入场。
     val entryScheduler = remember(currentSessionId) { MessageEntryScheduler() }
@@ -775,8 +807,15 @@ fun AIChatPanel(
     val pendingPermission by viewModel.pendingToolPermission.collectAsStateWithLifecycle()
     val pendingPermissionSessionTitle by viewModel.pendingToolPermissionSessionTitle.collectAsStateWithLifecycle()
     val pendingQuestion by viewModel.pendingUserQuestion.collectAsStateWithLifecycle()
+    val activeExternalSession by viewModel.activeExternalSession.collectAsStateWithLifecycle()
+    val externalPendingQuestions by viewModel.externalPendingQuestions.collectAsStateWithLifecycle()
+    val activeExternalPendingQuestion = activeExternalSession?.let { session ->
+        externalPendingQuestions.firstOrNull { it.sessionId == session.id }
+    }
+    val hasPendingUserQuestion = pendingQuestion != null || activeExternalPendingQuestion != null
     val currentTodoItems by viewModel.currentSessionTodoItems.collectAsStateWithLifecycle()
     val queuedRequests by viewModel.queuedRequests.collectAsStateWithLifecycle()
+    val isCancelling by viewModel.isCancelling.collectAsStateWithLifecycle()
     val targetRewindMessageId by viewModel.targetRewindMessageId.collectAsStateWithLifecycle()
     val rewindConflicts by viewModel.rewindConflicts.collectAsStateWithLifecycle()
     val providers = (settingsViewModel?.providers?.collectAsStateWithLifecycle()?.value ?: emptyList()).filter { it.isEnabled }
@@ -1129,7 +1168,8 @@ fun AIChatPanel(
 
     fun handlePickedAttachments(uris: List<Uri>, images: Boolean) {
         if (uris.isEmpty()) return
-        if (projectRoot.isBlank()) {
+        val useDraftCache = viewModel.currentSessionUsesPluginAttachmentWorkflow()
+        if (projectRoot.isBlank() && !useDraftCache) {
             Toast.makeText(context, emptyWorkspaceMessage(context), Toast.LENGTH_SHORT).show()
             return
         }
@@ -1146,9 +1186,14 @@ fun AIChatPanel(
             try {
                 selected.forEach { uri ->
                     runCatching {
-                        copyUriToWorkspace(context, uri, viewModel.fileAccess, includeImageData = images)
+                        if (useDraftCache) {
+                            copyUriToDraftAttachment(context, uri, includeImageData = images)
+                        } else {
+                            copyUriToWorkspace(context, uri, viewModel.fileAccess, includeImageData = images)
+                                .toPendingAttachment()
+                        }
                     }.onSuccess { uploaded ->
-                        viewModel.addAttachmentDraft(uploaded.toPendingAttachment(), targetSessionId)
+                        viewModel.addAttachmentDraft(uploaded, targetSessionId)
                         successCount += 1
                     }.onFailure { error ->
                         failures += (error.message ?: uploadFallbackError(context))
@@ -1437,12 +1482,18 @@ fun AIChatPanel(
         if (text.isNotEmpty() || pendingAttachments.isNotEmpty()) {
             val attachments = pendingAttachments
             val modelSupportsVision = activeModelMetadata?.supportsVision == true
+            val usesPluginAttachmentWorkflow = viewModel.currentSessionUsesPluginAttachmentWorkflow()
             val promptAttachments = if (modelSupportsVision) attachments.filterNot { it.isImage } else attachments
             val modelRequest = appendAttachmentsToRequest(context, text, promptAttachments)
-            val images = if (modelSupportsVision) attachments.toAgentImages() else emptyList()
+            // 插件工作流只从附件列表建立句柄；同一张图不再同时塞进 images，避免重复下发。
+            val images = if (modelSupportsVision && !usesPluginAttachmentWorkflow) {
+                attachments.toAgentImages()
+            } else {
+                emptyList()
+            }
             // 统一走队列：AI 忙时入队（等本轮结束后自动发送下一条），空闲时直接发送。
             // 斜杠命令在 ViewModel 内（agent workflow 之前）分流执行，无需在此区分。
-            viewModel.enqueueAgentRequest(
+            val result = viewModel.enqueueAgentRequest(
                 request = text,
                 modelRequest = modelRequest,
                 currentFile = currentFile,
@@ -1451,11 +1502,30 @@ fun AIChatPanel(
                 inputImages = images,
                 inputAttachments = attachments.toAgentAttachments()
             )
-            viewModel.clearInputDraft()
-            followBottom = true
-            scope.launch {
-                kotlinx.coroutines.delay(0)
-                snapToBottom()
+            when (result) {
+                EnqueueAgentRequestResult.Accepted -> {
+                    viewModel.clearInputDraft()
+                    followBottom = true
+                    scope.launch {
+                        kotlinx.coroutines.delay(0)
+                        snapToBottom()
+                    }
+                }
+                EnqueueAgentRequestResult.ExternalSessionBusy -> Toast.makeText(
+                    context,
+                    context.getString(R.string.chat_external_session_busy),
+                    Toast.LENGTH_LONG
+                ).show()
+                EnqueueAgentRequestResult.ExternalSessionPersistenceUnsupported -> Toast.makeText(
+                    context,
+                    context.getString(R.string.chat_external_session_persistence_unsupported),
+                    Toast.LENGTH_LONG
+                ).show()
+                EnqueueAgentRequestResult.AttachmentsUnsupported -> Toast.makeText(
+                    context,
+                    context.getString(R.string.chat_attachment_workflow_unsupported),
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }
@@ -1536,9 +1606,29 @@ fun AIChatPanel(
     }
 
     // 文件卡片点击用系统 app 打开：重取/拷贝需要在 IO 线程跑（远程模式要下载），故由这里注入协程。
+    // 外部会话历史附件先按来源身份回读，失败只提示，不写进历史。
     val attachmentOpener = remember(viewModel.fileAccess, context) {
         AttachmentOpener { attachment ->
-            scope.launch { openSentAttachment(context, attachment, viewModel.fileAccess) }
+            if (attachment.hasExternalSource) {
+                scope.launch {
+                    val file = viewModel.loadExternalAttachment(attachment)
+                    if (file == null || !viewModel.isExternalAttachmentCurrent(attachment)) {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.chat_attachment_load_failed),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        openSentAttachment(
+                            context,
+                            attachment.copy(localPath = file.absolutePath, containerPath = ""),
+                            viewModel.fileAccess
+                        )
+                    }
+                }
+            } else {
+                scope.launch { openSentAttachment(context, attachment, viewModel.fileAccess) }
+            }
         }
     }
 
@@ -1588,8 +1678,38 @@ fun AIChatPanel(
             else -> {
                 val message = item.message
                 val live = runningTool.firstOrNull { it.messageId == message.id }?.text
+                val displayText = if (
+                    chatDisplayActive &&
+                    displayExternalSession == null &&
+                    message.isChatDisplayCandidate(item.slice)
+                ) {
+                    chatDisplays[message.id]
+                        ?.takeIf {
+                            it.sessionId == currentSessionId && it.sourceText == message.content
+                        }
+                        ?.text
+                } else {
+                    null
+                }
+                LaunchedEffect(
+                    currentSessionId,
+                    displayExternalSession,
+                    chatDisplayActive,
+                    chatDisplayRevision,
+                    message.id,
+                    message.content,
+                    item.slice
+                ) {
+                    if (chatDisplayActive &&
+                        displayExternalSession == null &&
+                        message.isChatDisplayCandidate(item.slice)
+                    ) {
+                        chatDisplayViewModel.request(currentSessionId, message.id, message.content)
+                    }
+                }
                 AgentMessageItem(
                     message = message,
+                    displayText = displayText,
                     showActions = message.id in actionableMessageIds,
                     liveOutput = live,
                     markdownCache = markdownCache,
@@ -1774,11 +1894,11 @@ fun AIChatPanel(
                             preparingTool = preparingTool,
                             isBusy = isBusy,
                             isCompacting = isCompacting,
-                            awaitingUserInput = pendingPermission != null || pendingQuestion != null,
+                            awaitingUserInput = pendingPermission != null || hasPendingUserQuestion,
                         )
                         val showThinking = !showReasoning && !showStreaming && !isCompacting &&
                             (isBusy || pluginThinkingLabel != null) &&
-                            pendingPermission == null && pendingQuestion == null
+                            pendingPermission == null && !hasPendingUserQuestion
                         val showQueued = requestQueueState != null && isBusy && !isCompacting && !showStreaming && !showReasoning
                         val showRetrying = retryState != null && isBusy && !isCompacting && !showStreaming && !showReasoning
                         val showKeySwitched = keySwitchState != null && isBusy && !isCompacting && !showStreaming && !showReasoning
@@ -1791,7 +1911,13 @@ fun AIChatPanel(
                             else -> TailKind.NONE
                         }
                         // 状态提示单独承载，不与交接前后的思考共用列表锚点。
-                        item(key = "__active__", contentType = "tail") {
+                        // key 必须带 tailKind：固定 key + 固定 contentType 时，Compose 会把这一个
+                        // item 当成「没变」而复用旧的测量结果。上下文超限触发自动压缩恢复时，
+                        // 流式思考项的 messageId 会被换新（StreamingAssistantStore 单槽位覆盖），
+                        // 旧思考项消失、新项在它位置插入，此时沿用旧测量会把这条状态提示永久卡在
+                        // 列表底部，后续工具调用与思考都跑到它上方，直到页面重建才恢复。
+                        // 把 tailKind 编进 key/contentType，状态一变就重建该节点，避免错误复用。
+                        item(key = "__active__:$tailKind", contentType = "tail:$tailKind") {
                             Column {
                                 when (tailKind) {
                                     TailKind.THINKING -> ThinkingBubble(label = thinkingLabel)
@@ -1860,20 +1986,45 @@ fun AIChatPanel(
                 lastUploadingCount?.let { UploadingBanner(count = it) }
             }
 
-            val questionForPanel = rememberLastNonNull(pendingQuestion)
+            val questionPanelState = activeExternalPendingQuestion?.let { pending ->
+                QuestionPanelState(
+                    question = pending.toPendingUserQuestion(),
+                    sourceLabel = pending.pluginName,
+                    external = true
+                )
+            } ?: pendingQuestion?.let { question ->
+                QuestionPanelState(question = question, sourceLabel = null, external = false)
+            }
+            val questionForPanel = rememberLastNonNull(questionPanelState)
             AnimatedVisibility(
-                visible = pendingQuestion != null,
+                visible = questionPanelState != null,
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .graphicsLayer { alpha = floatingPanelAlpha },
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
-                questionForPanel?.let { question ->
+                questionForPanel?.let { state ->
                     AskUserQuestionPanel(
-                        question = question,
-                        onConfirm = { answer -> viewModel.resolveUserQuestion(question.id, answer) },
-                        onSkip = { viewModel.resolveUserQuestion(question.id, UserQuestionAnswer(emptyList())) },
+                        question = state.question,
+                        sourceLabel = state.sourceLabel,
+                        onConfirm = { answer ->
+                            if (state.external) {
+                                viewModel.resolveExternalQuestion(state.question.id, answer)
+                            } else {
+                                viewModel.resolveUserQuestion(state.question.id, answer)
+                            }
+                            Unit
+                        },
+                        onSkip = {
+                            val answer = UserQuestionAnswer(emptyList())
+                            if (state.external) {
+                                viewModel.resolveExternalQuestion(state.question.id, answer)
+                            } else {
+                                viewModel.resolveUserQuestion(state.question.id, answer)
+                            }
+                            Unit
+                        },
                         forceCollapse = dashboardCollapseActive
                     )
                 }
@@ -1942,6 +2093,7 @@ fun AIChatPanel(
                 onFileMentionDismiss = viewModel::dismissFileMention,
                 matchFileMentions = viewModel::matchFileMentions,
                 queuedRequests = queuedRequests,
+                isStoppingPreviousRun = isCancelling,
                 onRemoveQueued = { viewModel.removeQueuedRequest(it) },
                 onMoveQueued = { from, to -> viewModel.moveQueuedRequest(from, to) },
                 onEditQueued = { queuedEditing = it },
@@ -1950,7 +2102,7 @@ fun AIChatPanel(
                 todoItems = currentTodoItems,
                 sessionId = currentSessionId.orEmpty(),
                 onTodoExpandedChange = { todoExpanded = it },
-                forceCollapseDashboard = pendingPermission != null || pendingQuestion != null || planApproval != null || imeVisible,
+                forceCollapseDashboard = pendingPermission != null || hasPendingUserQuestion || planApproval != null || imeVisible,
                 onDashboardExpandedChange = { dashboardExpanded = it },
                 onRefreshDashboard = {
                     activeProvider?.let {

@@ -26,7 +26,7 @@
 | `--guru-space-*` | 间距 |
 | `--guru-font-scale` | 字号缩放 |
 
-深浅色切换时，宿主直接更新变量，页面不会重新加载；请依赖 CSS 变量，不要在脚本中缓存具体颜色值。`guru.applyTheme(variables)` 可临时覆盖变量，并派发 `guru:theme` 事件。
+深浅色切换时，宿主直接更新变量，页面不会重新加载；请依赖 CSS 变量，不要在脚本中缓存具体颜色值。`aicode.applyTheme(variables)` 可临时覆盖变量，并派发 `guru:theme` 事件。
 
 ### 布局
 
@@ -44,13 +44,13 @@
 
 ## Vue 组件库
 
-按 [Vue 入口](/advanced/plugin/source-build#vue-入口)注册 `AicodeUI` 后，在单文件组件中使用 `guru-*`：
+按 [Vue 入口](/advanced/plugin/source-build#vue-入口)注册 `AicodeUI` 后，在单文件组件中使用 `aicode-*`：
 
 ```vue
 <template>
-  <guru-field label="描述">
-    <guru-textarea v-model="description" placeholder="输入描述" />
-  </guru-field>
+  <aicode-field label="描述">
+    <aicode-textarea v-model="description" placeholder="输入描述" />
+  </aicode-field>
 </template>
 
 <script setup lang="ts">
@@ -79,19 +79,19 @@ const description = ref('');
 文字确认：
 
 ```html
-<guru-dialog v-model="confirmOpen" title="确认操作"
-  message="确定继续执行吗？" @confirm="runAction"></guru-dialog>
+<aicode-dialog v-model="confirmOpen" title="确认操作"
+  message="确定继续执行吗？" @confirm="runAction"></aicode-dialog>
 ```
 
 输入表单：
 
 ```html
-<guru-dialog v-model="editOpen" title="修改名称" confirm-text="保存"
+<aicode-dialog v-model="editOpen" title="修改名称" confirm-text="保存"
   :confirm-disabled="!name.trim()" @confirm="saveName">
-  <guru-field label="名称">
-    <guru-input v-model="name" placeholder="输入名称"></guru-input>
-  </guru-field>
-</guru-dialog>
+  <aicode-field label="名称">
+    <aicode-input v-model="name" placeholder="输入名称"></aicode-input>
+  </aicode-field>
+</aicode-dialog>
 ```
 
 - 文字确认通过 `message` 显示说明；
@@ -105,11 +105,11 @@ const description = ref('');
 
 ### 自定义全屏弹层
 
-页面自行绘制的全屏弹层，应在打开和关闭时成对调用 `guru.ui.setOverlay`，由宿主在全局背景图上按矩形挖孔：
+页面自行绘制的全屏弹层，应在打开和关闭时成对调用 `aicode.ui.setOverlay`，由宿主在全局背景图上按矩形挖孔：
 
 ```js
 const rect = element.getBoundingClientRect();
-await guru.ui.setOverlay(true, {
+await aicode.ui.setOverlay(true, {
   left: rect.left,
   top: rect.top,
   width: rect.width,
@@ -120,7 +120,7 @@ await guru.ui.setOverlay(true, {
 });
 
 // 关闭时
-await guru.ui.setOverlay(false);
+await aicode.ui.setOverlay(false);
 ```
 
 `AicodeBottomSheet`、`AicodeDialog` 打开时会自动上报弹层矩形并调用 `setOverlay(true, rect)`，关闭后恢复。页面自行绘制的弹层不应依赖这两个组件的行为。
@@ -138,7 +138,7 @@ emit('records.changed', {count: 4});
 页面侧：
 
 ```js
-const off = guru.events.on((event) => {
+const off = aicode.events.on((event) => {
   if (event.name === 'records.changed') {
     console.log(event.payload);
     refreshRecords();
@@ -158,7 +158,7 @@ const off = guru.events.on((event) => {
 所有插件 HTML 页面均可订阅其读取的文件来源，无需增加运行时或声明 hook。订阅仅通知「数据可能发生变化」，由页面决定重读哪些内容；宿主不会重载 WebView。
 
 ```js
-const stopWatching = await guru.fs.watch('data://records', {recursive: false}, (change) => {
+const stopWatching = await aicode.fs.watch('data://records', {recursive: false}, (change) => {
   if (change.error) {
     console.error(change.error.code, change.error.message);
     return;
@@ -166,7 +166,7 @@ const stopWatching = await guru.fs.watch('data://records', {recursive: false}, (
   refreshRecords();
 });
 
-const stopLifecycle = guru.events.on((event) => {
+const stopLifecycle = aicode.events.on((event) => {
   if (event.name === 'ui.lifecycle' && event.payload.visible) {
     refreshRecords();
   }
@@ -215,18 +215,18 @@ stopLifecycle();
 页面启动 AI 轮次后，会额外收到宿主的 `chat.run.started` 与 `chat.run.finished` 事件：
 
 ```js
-guru.events.on((event) => {
+aicode.events.on((event) => {
   if (event.name === 'chat.run.finished') {
     console.log(event.payload.sessionId, event.payload.status, event.payload.error);
   }
 });
 ```
 
-`status` 为 `running` / `success` / `error` / `cancelled`；这些事件只说明轮次状态，正文仍通过 `guru.chat.listMessages` 读取。
+`status` 为 `running` / `success` / `error` / `cancelled`；这些事件只说明轮次状态，正文仍通过 `aicode.chat.listMessages` 读取。
 
 可见页面也能监听 `chat.messages.changed`。它在当前工作区某个会话有已落库消息时发出，payload 只有 `sessionId`；可以用它触发增量读取，不需要定时轮询。工作区、前后台、会话选中、模型、模式和审批事件同样通过 `events.on` 接收，字段见 [生命周期 Hooks](/advanced/plugin/hooks#事件内容)。页面首次打开或恢复时仍应主动读取当前状态。
 
-`guru.context()` 返回当前 `contextKey` 和 `visible`。文件方法可在最后一个 `options` 参数中传入 `{contextKey}`；上下文已经变化时请求返回 `STALE_CONTEXT`，用于拦截仍在排队的旧项目操作。异步刷新结果仍应在页面侧核对上下文，正在编辑的输入不得被刷新直接覆盖。
+`aicode.context()` 返回当前 `contextKey` 和 `visible`。文件方法可在最后一个 `options` 参数中传入 `{contextKey}`；上下文已经变化时请求返回 `STALE_CONTEXT`，用于拦截仍在排队的旧项目操作。异步刷新结果仍应在页面侧核对上下文，正在编辑的输入不得被刷新直接覆盖。
 
 ```js
 let loading = false;
@@ -235,9 +235,9 @@ async function refreshRecords() {
   if (loading) return;
   loading = true;
   try {
-    const ctx = await guru.context();
-    const result = await guru.fs.read('data://records.json', {contextKey: ctx.contextKey});
-    const current = await guru.context();
+    const ctx = await aicode.context();
+    const result = await aicode.fs.read('data://records.json', {contextKey: ctx.contextKey});
+    const current = await aicode.context();
     if (!current.visible || current.contextKey !== ctx.contextKey) return;
     render(JSON.parse(result.content));
   } catch (error) {

@@ -201,22 +201,22 @@ fun AIEditorTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     preset: AppThemePreset = AppThemePreset.DEFAULT,
     dynamicColor: Boolean = false,
-    // [二开] 外观选项：强调色 / 色彩风格 / 界面样式 / 纯黑 / 界面缩放
+    packedColors: ThemePackApp? = null,
+    icons: ThemeIconSet = ThemeIconSet(),
+    // Guru appearance controls layer on top of the selected or packed palette.
     appearance: AppearanceOptions = AppearanceOptions(),
-    /**
-     * [二开] 是否正在显示自定义背景。
-     * 为 true 时页面底色让成透明、卡片面半透明，背景才能从内容下方真正透出来；
-     * 否则设置页 / 顶栏这些「自带不透明底色」的组件会把背景整块挡住。
-     */
+    /** A personal or theme-pack background rendered below the current content. */
     backgroundActive: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val themeColors = remember(darkTheme, preset, dynamicColor, context) {
+    val themeColors = remember(darkTheme, preset, dynamicColor, packedColors, context) {
         if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val dynamicScheme =
                 if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             deriveDynamicThemeColors(dynamicScheme, darkTheme)
+        } else if (packedColors != null) {
+            deriveThemeColors((if (darkTheme) packedColors.dark else packedColors.light).toSeed(), darkTheme)
         } else if (darkTheme) {
             preset.dark
         } else {
@@ -224,9 +224,7 @@ fun AIEditorTheme(
         }
     }
 
-    // [二开] 外观变换：强调色与色彩风格作用在基础配色之上，纯黑只影响深色模式。
-    // [二开] Miuix 只改「结构与版式」，颜色一律跟随配色方案 / 强调色 / Monet，
-    // 否则在 Miuix 下切换配色方案时底色与卡片完全不变（之前就踩了这个坑）。
+    // Guru appearance controls are applied after selecting the built-in, dynamic, or packed palette.
     val scheme = remember(themeColors, darkTheme, appearance) {
         buildAppearanceColorScheme(themeColors.colorScheme, darkTheme, appearance)
     }
@@ -313,7 +311,8 @@ fun AIEditorTheme(
     CompositionLocalProvider(
         LocalAppSemanticColors provides semanticColors,
         LocalUiStyle provides appearance.uiStyle,
-        LocalBackgroundScrimColor provides themeColors.colorScheme.background
+        LocalBackgroundScrimColor provides themeColors.colorScheme.background,
+        LocalThemeIcons provides icons
     ) {
         CompositionLocalProvider(
             LocalSystemDensity provides density,

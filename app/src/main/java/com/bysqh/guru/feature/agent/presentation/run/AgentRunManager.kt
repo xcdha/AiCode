@@ -94,6 +94,7 @@ import com.bysqh.guru.feature.terminal.domain.TerminalSessionProvider
 import com.bysqh.guru.feature.agent.presentation.RequestQueueState
 import com.bysqh.guru.feature.workspace.data.repository.WorkspaceRepository
 import com.bysqh.guru.feature.workspace.domain.model.WorkspaceRef
+import com.bysqh.guru.feature.agent.domain.workflow.TurnAttachment
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -104,6 +105,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -196,6 +198,8 @@ class AgentRunManager @Inject constructor(
     private val localJobs = mutableMapOf<String, MutableSet<Job>>()
     private val rewindingSessions = MutableStateFlow<Set<String>>(emptySet())
     private val sessionExecutionLock = Any()
+    private val _cancellingSessions = MutableStateFlow<Set<String>>(emptySet())
+    val cancellingSessions: StateFlow<Set<String>> = _cancellingSessions.asStateFlow()
     private val chatRequestConsumerId = UUID.randomUUID().toString()
     private val goalEmptyTurnCounts = ConcurrentHashMap<String, Int>()
 
@@ -451,6 +455,10 @@ class AgentRunManager @Inject constructor(
                 context.getString(R.string.agent_stop_refusal)
             "model_context_window_exceeded" -> context.getString(R.string.agent_stop_context_exceeded)
             "input_budget_exceeded" -> context.getString(R.string.agent_input_budget_exceeded)
+            "PLUGIN_ATTACHMENTS_UNSUPPORTED" -> context.getString(R.string.chat_attachment_workflow_unsupported)
+            "ATTACHMENT_TOO_LARGE", "ATTACHMENT_TOO_MANY", "ATTACHMENT_EMPTY",
+            "ATTACHMENT_UNAVAILABLE", "ATTACHMENT_INVALID", "ATTACHMENT_BUSY", "ATTACHMENT_IO_ERROR" ->
+                context.getString(R.string.chat_attachment_plugin_failed)
             else -> null
         }
         return localized ?: event.error
@@ -667,18 +675,38 @@ class AgentRunManager @Inject constructor(
     }
 
     private fun isSessionBusy(sessionId: String): Boolean =
-        sessionJobs[sessionId]?.isCompleted == false || sessionId in _runningCommandSessions.value ||
-            sessionId in rewindingSessions.value
+        sessionJobs.containsKey(sessionId) || commandJobs.containsKey(sessionId) ||
+            sessionId in _runningCommandSessions.value ||
+            sessionId in rewindingSessions.value ||
+            sessionId in _cancellingSessions.value ||
+            localJobs[sessionId].orEmpty().isNotEmpty()
+
+    /** External workflow adapters use this admission barrier before sending a follow-up turn. */
+    fun isSessionBusyOrStopping(sessionId: String): Boolean = synchronized(sessionExecutionLock) {
+        isSessionBusy(sessionId)
+    }
 
     private fun trackLocalJob(sessionId: String, job: Job) {
-        localJobs.getOrPut(sessionId) { mutableSetOf() }.add(job)
+        synchronized(sessionExecutionLock) {
+            localJobs.getOrPut(sessionId) { mutableSetOf() }.add(job)
+        }
         job.invokeOnCompletion {
-            synchronized(sessionExecutionLock) {
+            val canDrain = synchronized(sessionExecutionLock) {
                 localJobs[sessionId]?.let { jobs ->
                     jobs.remove(job)
                     if (jobs.isEmpty()) localJobs.remove(sessionId)
                 }
+                // A LAZY command can be cancelled before its body and finally ever run.
+                if (commandJobs.remove(sessionId, job)) {
+                    _runningCommandSessions.update { it - sessionId }
+                    streamingAssistantStore.setCommandRunning(sessionId, false)
+                }
+                val idle = !sessionJobs.containsKey(sessionId) && !commandJobs.containsKey(sessionId) &&
+                    localJobs[sessionId].orEmpty().isEmpty()
+                if (idle) _cancellingSessions.update { it - sessionId }
+                idle
             }
+            if (canDrain) processNextInQueue(sessionId)
         }
     }
 
@@ -816,7 +844,9 @@ class AgentRunManager @Inject constructor(
         startCommand(sessionId, job)
     }
 
-    suspend fun compactSessionAndAwait(sessionId: String, expectedWorkspaceRef: WorkspaceRef? = null): Boolean? {
+    /** Plugin context compaction must share the same session admission lock and workspace identity check. */
+    suspend fun compactSessionAndAwait(sessionId: String, expectedWorkspaceRef: WorkspaceRef? = null): Boolean? = coroutineScope {
+        // Track the compaction operation, not its caller's potentially long-lived job.
         val owner = coroutineContext[Job]
         val admit: suspend () -> Boolean = admit@{
             if (expectedWorkspaceRef != null) {
@@ -826,21 +856,25 @@ class AgentRunManager @Inject constructor(
             synchronized(sessionExecutionLock) {
                 if (isSessionBusy(sessionId)) return@synchronized false
                 markCommandStartedLocked(sessionId)
-                if (owner != null) { commandJobs[sessionId] = owner; trackLocalJob(sessionId, owner) }
+                if (owner != null) {
+                    commandJobs[sessionId] = owner
+                    trackLocalJob(sessionId, owner)
+                }
                 true
             }
         }
-        val admitted = if (expectedWorkspaceRef == null) {
-            admit()
-        } else {
-            workspaceRepository.withCurrentWorkspace(expectedWorkspaceRef) { admit() }
-        }
-        if (!admitted) return null
+        val admitted = if (expectedWorkspaceRef == null) admit()
+        else workspaceRepository.withCurrentWorkspace(expectedWorkspaceRef) { admit() }
+        if (!admitted) return@coroutineScope null
         var cancelled = false
-        return try { runCompaction(sessionId) } catch (e: CancellationException) {
+        try {
+            runCompaction(sessionId)
+        } catch (e: CancellationException) {
             cancelled = true
             throw e
-        } finally { finishCommandForOwner(sessionId, owner, cancelled, null) }
+        } finally {
+            finishCommandForOwner(sessionId, owner, cancelled, null)
+        }
     }
 
     internal fun estimateRewoundContext(sessionId: String): Job {
@@ -1224,6 +1258,10 @@ class AgentRunManager @Inject constructor(
     }
 
     fun stopAgentSession(sessionId: String) {
+        synchronized(sessionExecutionLock) { stopAgentSessionLocked(sessionId) }
+    }
+
+    private fun stopAgentSessionLocked(sessionId: String) {
         if (sessionId in rewindingSessions.value) return
         val job = sessionJobs[sessionId] ?: return
         if (!job.isActive) return
@@ -1314,6 +1352,8 @@ class AgentRunManager @Inject constructor(
                 return
             }
             if (settlement != null) trackLocalJob(sessionId, settlement)
+            // 先登记「取消中」再取消 job：job 结束回调里会把它清掉，顺序反了会漏掉这段真空期。
+            _cancellingSessions.update { it + sessionId }
             job.cancel()
             setAgentState(sessionId, AgentUIState.Idle)
             _runningTools.update { it - sessionId }
@@ -1335,33 +1375,36 @@ class AgentRunManager @Inject constructor(
     }
 
     suspend fun stopAllAgentsAndJoin() {
-        val jobs = (sessionJobs.values + commandJobs.values).distinct()
-        stopAllAgents()
-        jobs.forEach { it.join() }
-        while (sessionJobs.isNotEmpty() || commandJobs.isNotEmpty()) {
-            (sessionJobs.values + commandJobs.values).distinct().forEach { it.join() }
+        var jobs = synchronized(sessionExecutionLock) {
+            val pending = (sessionJobs.values + commandJobs.values + localJobs.values.flatten()).distinct()
+            stopAllAgents()
+            pending
+        }
+        while (jobs.isNotEmpty()) {
+            jobs.forEach { it.join() }
+            jobs = synchronized(sessionExecutionLock) {
+                (sessionJobs.values + commandJobs.values + localJobs.values.flatten()).distinct()
+            }
         }
     }
 
     fun stopAllAgents() {
         synchronized(sessionExecutionLock) {
-            val jobs = sessionJobs.values.filter { it.isActive }
+            val jobs = (sessionJobs.values + commandJobs.values + localJobs.values.flatten()).distinct()
+            val draining = sessionJobs.keys + commandJobs.keys + localJobs.keys
+            _cancellingSessions.update { it + draining }
             agentNotificationCenter.clearAll()
             _queuedRequests.value = emptyMap()
             goalEmptyTurnCounts.clear()
             val activeSubIds = subAgentEventBus.activeSubSessionIds.value.toList()
             activeSubIds.forEach { subAgentEventBus.release(it) }
             activeSubIds.forEach { id ->
-                if (_subAgentCards.value.containsKey(id)) {
-                    markSubAgentFinished(id, SubAgentCardStatus.STOPPED)
-                }
+                if (_subAgentCards.value.containsKey(id)) markSubAgentFinished(id, SubAgentCardStatus.STOPPED)
             }
             jobs.forEach { it.cancel() }
-            sessionJobs.clear()
-            externalSessionIds.clear()
-            commandJobs.values.forEach { it.cancel() }
-            commandJobs.clear()
             _runningCommandSessions.value = emptySet()
+            // Keep owner maps until their completion callbacks remove them; admission stays blocked during cancellation.
+            externalSessionIds.removeIf { id -> sessionJobs[id] == null && commandJobs[id] == null }
             _agentStates.update { states -> states.mapValues { AgentUIState.Idle } }
             streamingAssistantStore.clearAll()
             _runningTools.value = emptyMap()
@@ -1370,21 +1413,28 @@ class AgentRunManager @Inject constructor(
         }
     }
 
+    /** Clear transient state for a deleted session while preserving the shared admission lock. */
     fun clearSessionRuntimeState(sessionId: String) {
         synchronized(sessionExecutionLock) {
+            val draining = sessionJobs[sessionId]?.isCompleted == false ||
+                commandJobs[sessionId]?.isCompleted == false || localJobs[sessionId].orEmpty().any { !it.isCompleted }
+            if (draining) _cancellingSessions.update { it + sessionId }
+            localJobs[sessionId].orEmpty().toList().forEach { it.cancel() }
             streamingAssistantStore.clearSession(sessionId)
             subAgentEventBus.release(sessionId)
             agentNotificationCenter.clear(sessionId)
             _queuedRequests.update { it - sessionId }
-            sessionJobs[sessionId]?.cancel()
-            sessionJobs.remove(sessionId)
+            // localJobs keeps admission closed while invalidated owners finish without restoring deleted UI.
+            sessionJobs.remove(sessionId)?.cancel()
             externalSessionIds.remove(sessionId)
-            commandJobs[sessionId]?.cancel()
-            commandJobs.remove(sessionId)
+            commandJobs.remove(sessionId)?.cancel()
             _runningCommandSessions.update { it - sessionId }
             _agentStates.update { it - sessionId }
             _runningTools.update { it - sessionId }
             _retryStates.update { it - sessionId }
+            _compactionFailedSessions.update { it - sessionId }
+            _contextUsages.update { it - sessionId }
+            _rewindContextUsages.update { it - sessionId }
         }
     }
 
@@ -1903,7 +1953,9 @@ class AgentRunManager @Inject constructor(
                     model = sessionEntity?.model,
                     workflowState = sessionEntity?.workflowState,
                     permissionMode = if (sessionDomain?.goalStatus == GoalStatus.ACTIVE) AgentMode.AUTO else mode,
-                    persistence = roomTurnPersistence(sessionId)
+                    persistence = roomTurnPersistence(sessionId),
+                    rawUserRequest = request,
+                    attachments = inputAttachments.map { it.toTurnAttachment() }
                 )
             )
 
@@ -2267,7 +2319,6 @@ class AgentRunManager @Inject constructor(
                         setAgentState(sessionId, AgentUIState.Idle)
                     }
                     shouldContinue = currentState !is AgentUIState.Loading && currentState !is AgentUIState.Streaming
-                    sessionJobs.remove(sessionId)
                     streamingAssistantStore.finishRun(sessionId, runToken, System.currentTimeMillis())
                     true
                 }
@@ -2279,9 +2330,8 @@ class AgentRunManager @Inject constructor(
                 ) {
                     flushPendingNotifications(sessionId)
                 }
-                if (shouldContinue) {
-                    if (turnSucceeded) runCatching { maybeQueueGoalContinuation(sessionId, isGoalTurn, turnHadActivity) }
-                    processNextInQueue(sessionId)
+                if (shouldContinue && turnSucceeded) {
+                    runCatching { maybeQueueGoalContinuation(sessionId, isGoalTurn, turnHadActivity) }
                 }
             }
             if (activeSessionIds().isEmpty()) {
@@ -2297,9 +2347,15 @@ class AgentRunManager @Inject constructor(
                     _rewindContextUsages.update { it - targetSessionId }
                     streamingAssistantStore.startRun(targetSessionId, runToken)
                     job.invokeOnCompletion {
-                        val removed = synchronized(sessionExecutionLock) { sessionJobs.remove(targetSessionId, job) }
+                        val shouldDrain = synchronized(sessionExecutionLock) {
+                            val removed = sessionJobs.remove(targetSessionId, job)
+                            val idle = removed && !commandJobs.containsKey(targetSessionId) &&
+                                localJobs[targetSessionId].orEmpty().isEmpty()
+                            if (idle) _cancellingSessions.update { it - targetSessionId }
+                            removed
+                        }
                         streamingAssistantStore.finishRun(targetSessionId, runToken)
-                        if (removed) processNextInQueue(targetSessionId)
+                        if (shouldDrain) processNextInQueue(targetSessionId)
                     }
                     job.start()
                     true
@@ -2327,13 +2383,14 @@ class AgentRunManager @Inject constructor(
         sessionRef: SessionRef = SessionRef.External(owner = "plugin", opaqueId = externalSessionId),
         workspaceId: String? = null,
         backendId: String? = null,
+        inputImages: List<AgentImage> = emptyList(),
+        inputAttachments: List<AgentAttachment> = emptyList(),
         onCommittedEvent: suspend (AgentEvent) -> Unit = {},
         onFinished: suspend (succeeded: Boolean) -> Unit = {}
-    ): Job {
+    ): Job? {
         val runToken = Any()
         val job: Job = synchronized(sessionExecutionLock) {
-            sessionJobs[externalSessionId]?.takeIf { it.isActive }?.let { return it }
-            if (isSessionBusy(externalSessionId)) return commandJobs[externalSessionId] ?: Job().apply { complete() }
+            if (isSessionBusy(externalSessionId)) return null
             val selectedWorkspace = workspaceRepository.current.value
             val browserWorkspace = if (
                 (workspaceId == null || workspaceId == selectedWorkspace?.id || workspaceId == selectedWorkspace?.path) &&
@@ -2360,6 +2417,7 @@ class AgentRunManager @Inject constructor(
                         projectRoot = workspacePath,
                         language = null,
                         history = history,
+                        inputImages = inputImages,
                         sessionId = externalSessionId,
                         inputMessageId = UUID.randomUUID().toString(),
                         mode = mode,
@@ -2371,7 +2429,9 @@ class AgentRunManager @Inject constructor(
                             model = model,
                             workflowState = workflowState,
                             permissionMode = mode,
-                            persistence = externalTurnPersistence(onCommittedEvent)
+                            persistence = externalTurnPersistence(onCommittedEvent),
+                            rawUserRequest = request,
+                            attachments = inputAttachments.map { it.toTurnAttachment() }
                         )
                     )
                     val tools = toolRegistry.getAvailableTools()
@@ -2636,8 +2696,6 @@ class AgentRunManager @Inject constructor(
                             if (activeSessionIds().isEmpty()) {
                                 releaseKeepalive()
                             }
-                            sessionJobs.remove(externalSessionId)
-                            externalSessionIds.remove(externalSessionId)
                             streamingAssistantStore.finishRun(externalSessionId, runToken, System.currentTimeMillis())
                             true
                         }
@@ -2651,7 +2709,19 @@ class AgentRunManager @Inject constructor(
                 }
             }.also { created ->
                 sessionJobs[externalSessionId] = created
-                created.invokeOnCompletion { streamingAssistantStore.finishRun(externalSessionId, runToken) }
+                trackLocalJob(externalSessionId, created)
+                created.invokeOnCompletion {
+                    val shouldDrain = synchronized(sessionExecutionLock) {
+                        val removed = sessionJobs.remove(externalSessionId, created)
+                        if (removed) externalSessionIds.remove(externalSessionId)
+                        val idle = removed && !commandJobs.containsKey(externalSessionId) &&
+                            localJobs[externalSessionId].orEmpty().isEmpty()
+                        if (idle) _cancellingSessions.update { it - externalSessionId }
+                        removed
+                    }
+                    streamingAssistantStore.finishRun(externalSessionId, runToken)
+                    if (shouldDrain) processNextInQueue(externalSessionId)
+                }
                 created.start()
             }
         }
@@ -2796,6 +2866,15 @@ class AgentRunManager @Inject constructor(
             else -> "text"
         }
     }
+
+    private fun AgentAttachment.toTurnAttachment(): TurnAttachment = TurnAttachment(
+        fileName = fileName,
+        containerPath = containerPath,
+        localPath = localPath,
+        mimeType = mimeType,
+        sizeBytes = sizeBytes,
+        isImage = isImage
+    )
 
     private companion object {
         const val TAG = "AgentRunManager"

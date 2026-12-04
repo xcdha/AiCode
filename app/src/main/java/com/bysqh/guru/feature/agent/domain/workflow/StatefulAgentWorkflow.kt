@@ -29,6 +29,7 @@ import com.bysqh.guru.feature.agent.domain.prompt.SystemPromptProvider
 import com.bysqh.guru.feature.agent.domain.model.id
 import com.bysqh.guru.feature.agent.domain.provider.AIProvider
 import com.bysqh.guru.feature.agent.domain.provider.AIResponse
+import com.bysqh.guru.feature.agent.domain.provider.AgentHttpRequestContext
 import com.bysqh.guru.feature.agent.domain.provider.AIStreamChunk
 import com.bysqh.guru.feature.agent.domain.provider.ThinkingSignatureInvalidException
 import com.bysqh.guru.feature.agent.domain.provider.stripThinkingSnapshots
@@ -850,6 +851,17 @@ class StatefulAgentWorkflow @Inject constructor(
             toolCount = tools.size,
             estimatedInputTokens = predictedInput
         )
+        // 没有可信会话上下文时不创建请求身份，HTTP hook 中相关字段保持 null。
+        val httpContext = hookSessionId?.let { sessionId ->
+            AgentHttpRequestContext(
+                runId = hookRunId,
+                sessionId = sessionId,
+                scope = hookScope,
+                agentName = hookAgentName,
+                mode = context.mode.name,
+                requestId = requestId
+            )
+        }
 
         val callStartElapsed = SystemClock.elapsedRealtime()
         val callStartWall = System.currentTimeMillis()
@@ -877,7 +889,8 @@ class StatefulAgentWorkflow @Inject constructor(
                     messages = messagesToSend,
                     tools = tools,
                     reasoningEffort = context.reasoningEffort,
-                    fastMode = context.fastMode
+                    fastMode = context.fastMode,
+                    httpContext = httpContext
                 ).collect { stream.onChunk(it) }
             } finally {
                 if (provider is AnthropicAdapter) provider.maxOutputTokens = modelOutputLimit

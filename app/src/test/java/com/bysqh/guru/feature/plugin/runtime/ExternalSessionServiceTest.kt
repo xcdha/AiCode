@@ -10,26 +10,31 @@ import com.bysqh.guru.feature.plugin.domain.PluginManager
 import com.bysqh.guru.feature.plugin.domain.PluginManifest
 import com.bysqh.guru.feature.plugin.domain.PluginRuntime
 import com.bysqh.guru.feature.plugin.domain.session.ExternalMessageBlock
+import com.bysqh.guru.feature.plugin.domain.session.ExternalSessionSummary
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.slot
 import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -56,7 +61,8 @@ class ExternalSessionServiceTest {
             createSession = "sessions.create",
             deleteSession = "sessions.delete",
             renameSession = "sessions.rename",
-            pinSession = "sessions.pin"
+            pinSession = "sessions.pin",
+            readAttachment = "sessions.readAttachment"
         ),
         runtime = runtime,
         pluginVersion = "1.0.0"
@@ -219,6 +225,120 @@ class ExternalSessionServiceTest {
         assertTrue(msg.blocks[4] is ExternalMessageBlock.Notice)
     }
 
+
+    @Test
+    fun readAttachment_validatesLoadedMessageAndStreamsBoundedChunk() = runTest {
+        val store = ExternalSessionStore()
+        store.upsert(
+            "demo.remote",
+            "harness",
+            listOf(
+                ExternalSessionSummary(
+                    id = "",
+                    sessionId = "s1",
+                    sourceKey = "demo.remote:harness",
+                    sourceTitle = "Remote Harness",
+                    pluginId = "demo.remote",
+                    pluginName = "Demo Remote",
+                    pluginVersion = "1.0.0",
+                    title = "s1"
+                )
+            )
+        )
+        val runtimeManager = mockk<PluginRuntimeManager>()
+        coEvery {
+            runtimeManager.invoke(
+                pluginId = "demo.remote",
+                version = "1.0.0",
+                runtime = runtime,
+                handler = "sessions.readMessages",
+                args = any(),
+                method = "sessions.invoke",
+                timeoutMs = any()
+            )
+        } returns buildJsonObject {
+            put("messages", buildJsonArray {
+                add(buildJsonObject {
+                    put("id", "m1")
+                    put("role", "user")
+                    put("blocks", buildJsonArray {
+                        add(buildJsonObject {
+                            put("type", "attachment")
+                            put("id", "a1")
+                            put("name", "note.txt")
+                            put("mimeType", "text/plain")
+                            put("size", 4)
+                        })
+                    })
+                })
+            })
+        }
+        val chunkArgs = slot<JsonObject>()
+        coEvery {
+            runtimeManager.invoke(
+                pluginId = "demo.remote",
+                version = "1.0.0",
+                runtime = runtime,
+                handler = "sessions.readAttachment",
+                args = capture(chunkArgs),
+                method = "sessions.invoke",
+                timeoutMs = any()
+            )
+        } returns buildJsonObject {
+            put("data", "YWJjZA==")
+            put("offset", 0)
+            put("size", 4)
+            put("eof", true)
+        }
+        val service = ExternalSessionService(buildManager(), runtimeManager, store)
+        service.syncDeclaredSources()
+        store.upsert(
+            pluginId = "demo.remote",
+            sourceId = "harness",
+            sessions = listOf(
+                com.bysqh.guru.feature.plugin.domain.session.ExternalSessionSummary(
+                    id = "demo.remote:harness|s1",
+                    sessionId = "s1",
+                    sourceKey = "demo.remote:harness",
+                    sourceTitle = "Remote Harness",
+                    pluginId = "demo.remote",
+                    pluginName = "Demo Remote",
+                    pluginVersion = "1.0.0",
+                    title = "Remote Task"
+                )
+            )
+        )
+        service.readMessages("demo.remote:harness", "demo.remote:harness|s1")
+
+        val chunk = service.readAttachment(
+            sourceKey = "demo.remote:harness",
+            sessionId = "demo.remote:harness|s1",
+            messageId = "m1",
+            attachmentId = "a1",
+            offset = 0,
+            maxBytes = 256 * 1024
+        )
+
+        assertArrayEquals("abcd".toByteArray(), chunk.data)
+        assertEquals(4L, chunk.size)
+        assertTrue(chunk.eof)
+        assertEquals("m1", chunkArgs.captured["messageId"]?.toString()?.trim('"'))
+        assertEquals("a1", chunkArgs.captured["attachmentId"]?.toString()?.trim('"'))
+
+        val missing = assertThrows(PluginHostException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                service.readAttachment(
+                    sourceKey = "demo.remote:harness",
+                    sessionId = "demo.remote:harness|s1",
+                    messageId = "m1",
+                    attachmentId = "missing",
+                    offset = 0
+                )
+            }
+        }
+        assertEquals("ATTACHMENT_NOT_FOUND", missing.code)
+    }
+
     @Test
     fun readMessages_preservesEveryJsonCursorType() = runTest {
         val runtimeManager = mockk<PluginRuntimeManager>()
@@ -256,18 +376,37 @@ class ExternalSessionServiceTest {
         } returns buildJsonObject {
             put("cursor", "legacy")
             put("messages", buildJsonArray {
-                add(buildJsonObject { put("timestamp", 123L) })
+                add(buildJsonObject { put("id", "stable-1"); put("timestamp", 123L) })
             })
         }
         val service = ExternalSessionService(buildManager(), runtimeManager, ExternalSessionStore())
         val page = service.readMessages("demo.remote:harness", "s1")
         assertNull(page.nextCursor)
         assertFalse(page.hasMore)
+        assertEquals("stable-1", page.messages.single().id)
         assertEquals(0L, page.messages.single().timestamp)
         coVerify {
             runtimeManager.invoke("demo.remote", "1.0.0", runtime, "sessions.readMessages",
                 match { "cursor" !in it }, "sessions.invoke", any())
         }
+    }
+
+    @Test
+    fun readMessages_omitsMessagesWithoutStableIdsInsteadOfInventingPageIndexes() = runTest {
+        val runtimeManager = mockk<PluginRuntimeManager>()
+        coEvery {
+            runtimeManager.invoke("demo.remote", "1.0.0", runtime, "sessions.readMessages", any(), "sessions.invoke", any())
+        } returns buildJsonObject {
+            put("messages", buildJsonArray {
+                add(buildJsonObject { put("role", "assistant"); put("content", "missing id") })
+                add(buildJsonObject { put("id", "stable-2"); put("role", "assistant"); put("content", "kept") })
+            })
+        }
+        val service = ExternalSessionService(buildManager(), runtimeManager, ExternalSessionStore())
+
+        val page = service.readMessages("demo.remote:harness", "s1")
+
+        assertEquals(listOf("stable-2"), page.messages.map { it.id })
     }
 
     @Test
@@ -369,6 +508,130 @@ class ExternalSessionServiceTest {
         } returns buildJsonObject { put("ok", true) }
         assertTrue(service.deleteSession("demo.remote:harness", "new-1"))
         assertNull(store.findSession("demo.remote:harness|new-1"))
+    }
+
+    private fun registeredHistory(store: ExternalSessionStore): ExternalSessionSummary {
+        store.upsert("demo.remote", "harness", listOf(ExternalSessionSummary(
+            id = "demo.remote:harness|s1", sessionId = "s1",
+            sourceKey = "demo.remote:harness", sourceTitle = "Remote Harness",
+            pluginId = "demo.remote", pluginName = "Demo Remote", pluginVersion = "1.0.0",
+            title = "Task", backendId = "backend", workspaceId = "workspace"
+        )))
+        return store.findSession("demo.remote:harness|s1")!!
+    }
+
+    @Test
+    fun readMessages_rejectsBindingChangeWhileHistoryIsInFlight() = runTest {
+        val store = ExternalSessionStore()
+        val original = registeredHistory(store)
+        val runtimeManager = mockk<PluginRuntimeManager>()
+        coEvery {
+            runtimeManager.invoke("demo.remote", "1.0.0", runtime, "sessions.readMessages", any(), "sessions.invoke", any())
+        } coAnswers {
+            store.updateSummary(original.sourceKey, original.sessionId) { it.copy(backendId = "replacement") }
+            buildJsonObject { put("messages", buildJsonArray {}) }
+        }
+        val service = ExternalSessionService(buildManager(), runtimeManager, store)
+        try {
+            service.readMessages(original.sourceKey, original.sessionId)
+            fail("stale history must not be accepted after rebinding")
+        } catch (e: PluginHostException) {
+            assertEquals("SESSION_SOURCE_INVALID", e.code)
+        }
+        assertEquals("replacement", store.findSession(original.id)?.backendId)
+    }
+
+    @Test
+    fun readMessages_rejectsRemovedSessionAndMismatchedResponseIdentity() = runTest {
+        for (removeDuringRead in listOf(false, true)) {
+            val store = ExternalSessionStore()
+            val original = registeredHistory(store)
+            val runtimeManager = mockk<PluginRuntimeManager>()
+            coEvery {
+                runtimeManager.invoke("demo.remote", "1.0.0", runtime, "sessions.readMessages", any(), "sessions.invoke", any())
+            } coAnswers {
+                if (removeDuringRead) store.remove("demo.remote", "harness", listOf("s1"))
+                buildJsonObject {
+                    put("session", buildJsonObject { put("sessionId", "other-session") })
+                    put("messages", buildJsonArray {})
+                }
+            }
+            val service = ExternalSessionService(buildManager(), runtimeManager, store)
+            try {
+                service.readMessages(original.sourceKey, original.sessionId)
+                fail("removed or redirected history must be rejected")
+            } catch (e: PluginHostException) {
+                assertEquals("SESSION_SOURCE_INVALID", e.code)
+            }
+        }
+    }
+
+    @Test
+    fun readMessages_acceptsOmittedRoutingWithoutReplacingRegisteredBinding() = runTest {
+        val store = ExternalSessionStore()
+        val original = registeredHistory(store)
+        val runtimeManager = mockk<PluginRuntimeManager>()
+        coEvery {
+            runtimeManager.invoke("demo.remote", "1.0.0", runtime, "sessions.readMessages", any(), "sessions.invoke", any())
+        } returns buildJsonObject {
+            put("session", buildJsonObject { put("sessionId", "s1"); put("title", "Refreshed") })
+            put("messages", buildJsonArray {})
+        }
+        val page = ExternalSessionService(buildManager(), runtimeManager, store)
+            .readMessages(original.sourceKey, original.sessionId)
+        assertEquals("Refreshed", page.session?.title)
+        assertEquals(original, store.findSession(original.id))
+    }
+
+    @Test
+    fun lateRenameAndPinDoNotResurrectRemovedHistory() = runTest {
+        for (handler in listOf("sessions.rename", "sessions.pin")) {
+            val store = ExternalSessionStore()
+            val original = registeredHistory(store)
+            val runtimeManager = mockk<PluginRuntimeManager>()
+            coEvery {
+                runtimeManager.invoke("demo.remote", "1.0.0", runtime, handler, any(), "sessions.invoke", any())
+            } coAnswers {
+                store.remove("demo.remote", "harness", listOf("s1"))
+                buildJsonObject {
+                    put("session", buildJsonObject { put("sessionId", "s1"); put("title", "Late") })
+                }
+            }
+            val service = ExternalSessionService(buildManager(), runtimeManager, store)
+            try {
+                if (handler == "sessions.rename") service.renameSession(original.sourceKey, "s1", "Late")
+                else service.pinSession(original.sourceKey, "s1", true)
+                fail("late management response must not recreate removed history")
+            } catch (e: PluginHostException) {
+                assertEquals("SESSION_SOURCE_INVALID", e.code)
+            }
+            assertNull(store.findSession(original.id))
+        }
+    }
+
+    @Test
+    fun attachmentRegisteredBeforeRebindingIsNotReadable() = runTest {
+        val store = ExternalSessionStore()
+        val original = registeredHistory(store)
+        val runtimeManager = mockk<PluginRuntimeManager>()
+        val service = ExternalSessionService(buildManager(), runtimeManager, store)
+        service.syncDeclaredSources()
+        service.registerWatchAttachments(original.sourceKey, "s1", listOf(
+            com.bysqh.guru.feature.plugin.domain.session.ExternalSessionMessage(
+                id = "m1", role = "assistant",
+                blocks = listOf(ExternalMessageBlock.Attachment(name = "a.txt", id = "a1"))
+            )
+        ))
+        store.updateSummary(original.sourceKey, "s1") { it.copy(workspaceId = "replacement") }
+        try {
+            service.readAttachment(original.sourceKey, "s1", "m1", "a1")
+            fail("old history attachment must not survive workspace rebinding")
+        } catch (e: PluginHostException) {
+            assertEquals("ATTACHMENT_NOT_FOUND", e.code)
+        }
+        coVerify(exactly = 0) {
+            runtimeManager.invoke(any(), any(), any(), any(), any(), any(), any())
+        }
     }
 
     @Test

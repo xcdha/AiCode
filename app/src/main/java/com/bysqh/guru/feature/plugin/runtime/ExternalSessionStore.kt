@@ -1,14 +1,69 @@
 package com.bysqh.guru.feature.plugin.runtime
 
+import com.bysqh.guru.feature.plugin.domain.InstalledPlugin
 import com.bysqh.guru.feature.plugin.domain.pluginContributionName
 import com.bysqh.guru.feature.plugin.domain.session.ExternalSessionGroup
 import com.bysqh.guru.feature.plugin.domain.session.ExternalSessionSource
 import com.bysqh.guru.feature.plugin.domain.session.ExternalSessionSummary
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+internal data class ExternalSessionPluginGeneration(
+    val version: String,
+    val installRevision: String?,
+    val installedAt: Long,
+    val archiveSha256: String
+)
+
+internal fun InstalledPlugin.externalSessionGeneration(): ExternalSessionPluginGeneration =
+    ExternalSessionPluginGeneration(
+        version = record.version,
+        installRevision = record.installRevision,
+        installedAt = record.installedAt,
+        archiveSha256 = record.archiveSha256
+    )
+
+internal data class ExternalSessionBinding(
+    val sourceKey: String,
+    val id: String,
+    val sessionId: String,
+    val pluginId: String,
+    val backendId: String?,
+    val workspaceId: String?,
+    val generation: ExternalSessionPluginGeneration
+) {
+    fun matches(summary: ExternalSessionSummary): Boolean =
+        sourceKey == summary.sourceKey &&
+            id == summary.id &&
+            sessionId == summary.sessionId &&
+            pluginId == summary.pluginId &&
+            backendId == summary.backendId &&
+            workspaceId == summary.workspaceId &&
+            id == ExternalSessionSummary.compositeId(sourceKey, sessionId) &&
+            generation.version == summary.pluginVersion
+
+    companion object {
+        fun matches(request: ExternalSessionSummary, current: ExternalSessionSummary?): Boolean =
+            current != null && sameTuple(request, current)
+
+        fun acceptsResponse(request: ExternalSessionSummary, response: ExternalSessionSummary): Boolean =
+            sameTuple(request, response)
+
+        private fun sameTuple(
+            left: ExternalSessionSummary,
+            right: ExternalSessionSummary
+        ): Boolean =
+            left.sourceKey == right.sourceKey && left.id == right.id &&
+                left.sessionId == right.sessionId && left.pluginId == right.pluginId &&
+                left.backendId == right.backendId && left.workspaceId == right.workspaceId &&
+                left.id == ExternalSessionSummary.compositeId(left.sourceKey, left.sessionId) &&
+                right.id == ExternalSessionSummary.compositeId(right.sourceKey, right.sessionId)
+    }
+}
 
 /**
  * 内存中的外部会话增量状态仓库，按 `sourceKey` 维护 `LinkedHashMap<String, ExternalSessionSummary>`，
@@ -31,6 +86,7 @@ class ExternalSessionStore @Inject constructor() {
     private val lock = Any()
     private val sourcesByKey = LinkedHashMap<String, SourceState>()
     private val thinkingByCompositeId = LinkedHashMap<String, String>()
+    private val sessionLifecycleListeners = CopyOnWriteArrayList<(Set<String>) -> Unit>()
 
     private val _groups = MutableStateFlow<List<ExternalSessionGroup>>(emptyList())
     val groups: StateFlow<List<ExternalSessionGroup>> = _groups.asStateFlow()
@@ -38,7 +94,44 @@ class ExternalSessionStore @Inject constructor() {
     private val _thinking = MutableStateFlow<Map<String, String>>(emptyMap())
     val thinking: StateFlow<Map<String, String>> = _thinking.asStateFlow()
 
+    fun addSessionLifecycleListener(listener: (Set<String>) -> Unit) {
+        sessionLifecycleListeners += listener
+    }
+
+    internal fun captureBinding(summary: ExternalSessionSummary, plugin: InstalledPlugin): ExternalSessionBinding? {
+        if (!plugin.isActive || plugin.id != summary.pluginId) return null
+        val generation = plugin.externalSessionGeneration()
+        if (summary.pluginVersion != generation.version) return null
+        synchronized(lock) {
+            val current = sourcesByKey[summary.sourceKey]?.sessions?.get(summary.sessionId) ?: return null
+            val source = sourcesByKey[summary.sourceKey]?.source ?: return null
+            if (!sameSessionScope(summary, current) || !source.isCurrentFor(plugin)) return null
+            return ExternalSessionBinding(
+                sourceKey = current.sourceKey,
+                id = current.id,
+                sessionId = current.sessionId,
+                pluginId = current.pluginId,
+                backendId = current.backendId,
+                workspaceId = current.workspaceId,
+                generation = generation
+            )
+        }
+    }
+
+    internal fun isBindingCurrent(binding: ExternalSessionBinding, plugin: InstalledPlugin?): Boolean {
+        if (plugin == null || !plugin.isActive || plugin.id != binding.pluginId ||
+            plugin.externalSessionGeneration() != binding.generation
+        ) return false
+        synchronized(lock) {
+            val bucket = sourcesByKey[binding.sourceKey] ?: return false
+            val current = bucket.sessions[binding.sessionId] ?: return false
+            val source = bucket.source ?: return false
+            return binding.matches(current) && source.isCurrentFor(plugin)
+        }
+    }
+
     fun syncSources(sources: List<ExternalSessionSource>) {
+        val invalidated = linkedSetOf<String>()
         synchronized(lock) {
             val activeKeys = sources.mapTo(HashSet(sources.size)) { it.key }
             val removedIterator = sourcesByKey.entries.iterator()
@@ -47,9 +140,9 @@ class ExternalSessionStore @Inject constructor() {
                 val (key, bucket) = removedIterator.next()
                 if (key !in activeKeys) {
                     bucket.sessions.keys.forEach { sessionId ->
-                        if (thinkingByCompositeId.remove(ExternalSessionSummary.compositeId(key, sessionId)) != null) {
-                            thinkingChanged = true
-                        }
+                        val id = ExternalSessionSummary.compositeId(key, sessionId)
+                        invalidated += id
+                        if (thinkingByCompositeId.remove(id) != null) thinkingChanged = true
                     }
                     removedIterator.remove()
                 }
@@ -65,17 +158,27 @@ class ExternalSessionStore @Inject constructor() {
                         source = source
                     )
                 } else {
+                    val oldSource = existing.source
+                    if (oldSource != null && !oldSource.sameRuntimeIdentity(source)) {
+                        existing.sessions.keys.forEach { sessionId ->
+                            val id = ExternalSessionSummary.compositeId(source.key, sessionId)
+                            invalidated += id
+                            if (thinkingByCompositeId.remove(id) != null) thinkingChanged = true
+                        }
+                        existing.sessions.clear()
+                        existing.loading = false
+                        existing.error = null
+                    }
                     existing.pluginId = source.pluginId
                     existing.pluginName = source.pluginName
                     existing.title = source.title
                     existing.source = source
                 }
             }
-            if (thinkingChanged) {
-                publishThinkingLocked()
-            }
+            if (thinkingChanged) publishThinkingLocked()
             publishGroupsLocked()
         }
+        notifySessionLifecycle(invalidated)
     }
 
     fun ensureSource(pluginId: String, pluginName: String, sourceKey: String, title: String) {
@@ -99,18 +202,27 @@ class ExternalSessionStore @Inject constructor() {
 
     fun upsert(pluginId: String, sourceId: String, sessions: List<ExternalSessionSummary>) {
         if (sessions.isEmpty()) return
+        val invalidated = linkedSetOf<String>()
         synchronized(lock) {
             val bucket = getOrCreateBucketLocked(pluginId, sourceId)
             sessions.forEach { raw ->
                 val normalized = normalizeSummary(bucket, raw)
+                val previous = bucket.sessions[normalized.sessionId]
+                if (previous != null && !sameSessionScope(previous, normalized)) {
+                    invalidated += normalized.id
+                    thinkingByCompositeId.remove(normalized.id)
+                }
                 bucket.sessions[normalized.sessionId] = normalized
             }
+            publishThinkingLocked()
             publishGroupsLocked()
         }
+        notifySessionLifecycle(invalidated)
     }
 
     fun remove(pluginId: String, sourceId: String, sessionIds: List<String>) {
         if (sessionIds.isEmpty()) return
+        val invalidated = linkedSetOf<String>()
         synchronized(lock) {
             val sourceKey = resolveSourceKey(pluginId, sourceId)
             val bucket = sourcesByKey[sourceKey] ?: return
@@ -119,48 +231,43 @@ class ExternalSessionStore @Inject constructor() {
             val prefix = "$sourceKey|"
             sessionIds.forEach { rawId ->
                 val normalizedId = if (rawId.startsWith(prefix)) rawId.removePrefix(prefix) else rawId
+                val compositeId = ExternalSessionSummary.compositeId(sourceKey, normalizedId)
                 if (bucket.sessions.remove(normalizedId) != null) {
                     removedAny = true
+                    invalidated += compositeId
                 }
-                val compositeId = ExternalSessionSummary.compositeId(sourceKey, normalizedId)
-                if (thinkingByCompositeId.remove(compositeId) != null) {
-                    thinkingChanged = true
-                }
+                if (thinkingByCompositeId.remove(compositeId) != null) thinkingChanged = true
             }
-            if (thinkingChanged) {
-                publishThinkingLocked()
-            }
-            if (removedAny) {
-                publishGroupsLocked()
-            }
+            if (thinkingChanged) publishThinkingLocked()
+            if (removedAny) publishGroupsLocked()
         }
+        notifySessionLifecycle(invalidated)
     }
 
     fun replaceAll(pluginId: String, sourceId: String, sessions: List<ExternalSessionSummary>) {
+        val invalidated = linkedSetOf<String>()
         synchronized(lock) {
             val bucket = getOrCreateBucketLocked(pluginId, sourceId)
-            val nextIds = HashSet<String>(sessions.size)
-            val oldIds = bucket.sessions.keys.toList()
-            bucket.sessions.clear()
+            val next = LinkedHashMap<String, ExternalSessionSummary>(sessions.size)
             sessions.forEach { raw ->
                 val normalized = normalizeSummary(bucket, raw)
-                nextIds += normalized.sessionId
-                bucket.sessions[normalized.sessionId] = normalized
+                next[normalized.sessionId] = normalized
             }
             var thinkingChanged = false
-            oldIds.forEach { oldId ->
-                if (oldId !in nextIds) {
+            bucket.sessions.forEach { (oldId, old) ->
+                val replacement = next[oldId]
+                if (replacement == null || !sameSessionScope(old, replacement)) {
                     val compositeId = ExternalSessionSummary.compositeId(bucket.sourceKey, oldId)
-                    if (thinkingByCompositeId.remove(compositeId) != null) {
-                        thinkingChanged = true
-                    }
+                    invalidated += compositeId
+                    if (thinkingByCompositeId.remove(compositeId) != null) thinkingChanged = true
                 }
             }
-            if (thinkingChanged) {
-                publishThinkingLocked()
-            }
+            bucket.sessions.clear()
+            bucket.sessions.putAll(next)
+            if (thinkingChanged) publishThinkingLocked()
             publishGroupsLocked()
         }
+        notifySessionLifecycle(invalidated)
     }
 
     fun updateSummary(
@@ -168,6 +275,7 @@ class ExternalSessionStore @Inject constructor() {
         sessionId: String,
         transform: (ExternalSessionSummary) -> ExternalSessionSummary
     ) {
+        val invalidated = linkedSetOf<String>()
         synchronized(lock) {
             val bucket = sourcesByKey[sourceKey] ?: return
             val prefix = "$sourceKey|"
@@ -180,9 +288,15 @@ class ExternalSessionStore @Inject constructor() {
                 sourceKey = current.sourceKey,
                 pluginId = current.pluginId
             )
+            if (!sameSessionScope(current, normalized)) {
+                invalidated += current.id
+                thinkingByCompositeId.remove(current.id)
+                publishThinkingLocked()
+            }
             bucket.sessions[normalizedId] = normalized
             publishGroupsLocked()
         }
+        notifySessionLifecycle(invalidated)
     }
 
     fun setLoading(pluginId: String, sourceId: String, loading: Boolean) {
@@ -244,6 +358,7 @@ class ExternalSessionStore @Inject constructor() {
     }
 
     fun unregisterPlugin(pluginId: String) {
+        val invalidated = linkedSetOf<String>()
         synchronized(lock) {
             val prefix = "$pluginId:"
             var sourcesChanged = false
@@ -253,9 +368,9 @@ class ExternalSessionStore @Inject constructor() {
                 val (key, bucket) = sourceIterator.next()
                 if (bucket.pluginId == pluginId || key.startsWith(prefix)) {
                     bucket.sessions.keys.forEach { sessionId ->
-                        if (thinkingByCompositeId.remove(ExternalSessionSummary.compositeId(key, sessionId)) != null) {
-                            thinkingChanged = true
-                        }
+                        val compositeId = ExternalSessionSummary.compositeId(key, sessionId)
+                        invalidated += compositeId
+                        if (thinkingByCompositeId.remove(compositeId) != null) thinkingChanged = true
                     }
                     sourceIterator.remove()
                     sourcesChanged = true
@@ -268,13 +383,10 @@ class ExternalSessionStore @Inject constructor() {
                     thinkingChanged = true
                 }
             }
-            if (thinkingChanged) {
-                publishThinkingLocked()
-            }
-            if (sourcesChanged) {
-                publishGroupsLocked()
-            }
+            if (thinkingChanged) publishThinkingLocked()
+            if (sourcesChanged) publishGroupsLocked()
         }
+        notifySessionLifecycle(invalidated)
     }
 
     fun findSession(compositeId: String): ExternalSessionSummary? {
@@ -303,6 +415,36 @@ class ExternalSessionStore @Inject constructor() {
             return sourcesByKey.values.mapNotNull { it.source }
         }
     }
+
+    private fun notifySessionLifecycle(sessionIds: Set<String>) {
+        if (sessionIds.isEmpty()) return
+        sessionLifecycleListeners.forEach { listener ->
+            runCatching { listener(sessionIds) }
+        }
+    }
+
+    private fun ExternalSessionSource.sameRuntimeIdentity(other: ExternalSessionSource): Boolean =
+        key == other.key && pluginId == other.pluginId && pluginVersion == other.pluginVersion &&
+            handlers == other.handlers && runtime == other.runtime
+
+    private fun ExternalSessionSource.isCurrentFor(plugin: InstalledPlugin): Boolean =
+        plugin.id == pluginId && plugin.record.version == pluginVersion &&
+            plugin.content.sessions.any { definition ->
+                definition.key == key && definition.pluginId == pluginId &&
+                    definition.pluginVersion == pluginVersion && definition.handlers == handlers &&
+                    definition.runtime == runtime
+            }
+
+    private fun sameSessionScope(
+        left: ExternalSessionSummary,
+        right: ExternalSessionSummary
+    ): Boolean =
+        left.sourceKey == right.sourceKey && left.id == right.id &&
+            left.sessionId == right.sessionId && left.pluginId == right.pluginId &&
+            left.backendId == right.backendId && left.workspaceId == right.workspaceId &&
+            left.pluginVersion == right.pluginVersion &&
+            left.id == ExternalSessionSummary.compositeId(left.sourceKey, left.sessionId) &&
+            right.id == ExternalSessionSummary.compositeId(right.sourceKey, right.sessionId)
 
     private fun getOrCreateBucketLocked(pluginId: String, sourceId: String): SourceState {
         val sourceKey = resolveSourceKey(pluginId, sourceId)

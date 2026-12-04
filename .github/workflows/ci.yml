@@ -63,6 +63,25 @@ jobs:
 
       # 插件 host 方法表对账：宿主 PluginRuntimeManager 的 host.* 分支与
       # plugins/sdk/types/host.d.ts 的 HostMethodMap 必须一一对应，改宿主忘改 SDK 会在这里被拦。
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: plugins/package-lock.json
+
+      - name: Install plugin dependencies
+        working-directory: plugins
+        run: npm ci
+
+      - name: Check plugin SDK types
+        working-directory: plugins
+        run: npm run typecheck:sdk
+
+      - name: Test plugin SDK and manifest schema
+        working-directory: plugins
+        run: npm run test:sdk
+
       - name: Check plugin host methods
         run: node scripts/check-host-methods.mjs
 

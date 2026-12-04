@@ -51,6 +51,62 @@ class PluginManifestParserTest {
         assertEquals(2, m.contributionCount)
     }
 
+    @Test
+    fun themeManifest_usesPackageJsonReferences() {
+        val manifest = success(PluginFixtures.themeManifest())
+        assertEquals(listOf(PluginContributionRef(PluginFixtures.THEME_ID, PluginFixtures.THEME_FILE)), manifest.themes)
+        assertEquals(1, manifest.contributionCount)
+        assertNull(manifest.runtime)
+        assertNull(manifest.configPage)
+    }
+
+    @Test
+    fun themeManifest_rejectsRuntimeConfigurationAndEveryOtherContribution() {
+        for ((key, value) in listOf("runtime" to "null", "configPage" to "\"pages/config.html\"")) {
+            assertRejected(PluginFixtures.themeManifest(extra = ",\"$key\":$value"), PluginErrorCode.FIELD_INVALID, key)
+        }
+        for (key in listOf(
+            "skills", "agents", "workspaceTools", "uiEntries", "tools", "hooks", "mcp", "providers",
+            "executionBackends", "workflows", "sessions", "shizuku", "overlay", "backup", "modelAccess", "configPage"
+        )) {
+            assertRejected(
+                PluginFixtures.themeManifest(contributesExtra = ",\"$key\":[]"),
+                PluginErrorCode.UNSUPPORTED_CONTRIBUTION,
+                "contributes.$key"
+            )
+        }
+    }
+
+    @Test
+    fun themeManifest_rejectsEmptyUnknownAndOversizedReferences() {
+        for (themes in listOf("[]", "null", "{}", (1..9).joinToString(",", "[", "]") { i ->
+            """{"id":"theme$i","file":"themes/$i.json"}"""
+        })) {
+            assertRejected(PluginFixtures.themeManifest(themes = themes), PluginErrorCode.FIELD_INVALID, "contributes.themes")
+        }
+        assertRejected(
+            PluginFixtures.themeManifest(themes = """[{"id":"paper","file":"themes/paper.json","page":"page.html"}]"""),
+            PluginErrorCode.UNSUPPORTED_FIELD,
+            "contributes.themes[0].page"
+        )
+        assertRejected(
+            PluginFixtures.themeManifest(themes = """[{"id":"paper","file":"paper.json"},{"id":"paper","file":"night.json"}]"""),
+            PluginErrorCode.DUPLICATE_ID,
+            "contributes.themes.paper"
+        )
+    }
+
+    @Test
+    fun themeManifest_rejectsUnsafeOrNonJsonPaths() {
+        for (path in listOf("../paper.json", "/paper.json", "a/./paper.json", "a//paper.json", "a\\\\b.json", "paper.svg", "a/b/c/d/e/f/g/h/paper.json")) {
+            assertRejected(
+                PluginFixtures.themeManifest(themes = """[{"id":"paper","file":"$path"}]"""),
+                PluginErrorCode.FIELD_INVALID,
+                "contributes.themes[0].file"
+            )
+        }
+    }
+
     /** 与 docs-site 的《开发插件》里的示例清单保持一致：文档示例必须能被真实解析器接受。 */
     @Test
     fun documentedExample_isAccepted() {
@@ -1335,7 +1391,8 @@ class PluginManifestParserTest {
                       "streaming": true,
                       "tools": true,
                       "compaction": true,
-                      "titleGeneration": false
+                      "titleGeneration": false,
+                      "attachments": true
                     },
                     "handlers": {
                       "startTurn": "wf.startTurn",
@@ -1359,6 +1416,7 @@ class PluginManifestParserTest {
         assertTrue(wf.capabilities.tools)
         assertTrue(wf.capabilities.compaction)
         assertEquals(false, wf.capabilities.titleGeneration)
+        assertTrue(wf.capabilities.attachments)
         assertEquals("wf.startTurn", wf.handlers.startTurn)
         assertEquals("wf.cancelTurn", wf.handlers.cancelTurn)
         assertEquals("wf.compact", wf.handlers.compact)
@@ -1508,7 +1566,8 @@ class PluginManifestParserTest {
                       "createSession": "sessions.create",
                       "deleteSession": "sessions.delete",
                       "renameSession": "sessions.rename",
-                      "pinSession": "sessions.pin"
+                      "pinSession": "sessions.pin",
+                      "readAttachment": "sessions.readAttachment"
                     }
                   }
                 ]
@@ -1528,6 +1587,7 @@ class PluginManifestParserTest {
         assertEquals("sessions.delete", session.handlers.deleteSession)
         assertEquals("sessions.rename", session.handlers.renameSession)
         assertEquals("sessions.pin", session.handlers.pinSession)
+        assertEquals("sessions.readAttachment", session.handlers.readAttachment)
         assertEquals(1, m.contributionCount)
     }
 
@@ -1619,7 +1679,7 @@ class PluginManifestParserTest {
 
     @Test
     fun executionBackend_defaultsMatchApiContract() {
-        assertEquals(SemVer(1, 0, 0), PluginApi.VERSION)
+        assertEquals(SemVer(1, 1, 0), PluginApi.VERSION)
         val backend = """{"id":"cloud","title":"Cloud","handlers":{"fs":"fs","exec":"exec"}}"""
         val expected = PluginExecutionBackendCapabilitiesRef(
             filesystem = true,
@@ -1692,5 +1752,144 @@ class PluginManifestParserTest {
         invalid.forEachIndexed { index, manifest ->
             assertTrue("invalidManifests[$index]", parse(manifest.toString()) is ManifestParseResult.Failure)
         }
+    }
+
+    @Test
+    fun languageContribution_isParsed() {
+        val m = success(languageManifest(languageEntry()))
+        val language = m.languages.single()
+        assertEquals("demo", language.id)
+        assertEquals("source.demo", language.scopeName)
+        assertEquals("syntaxes/demo.tmLanguage.json", language.grammar)
+        // 扩展名在解析时统一为小写，文件名保持原样。
+        assertEquals(listOf("demo", "zon"), language.extensions)
+        assertEquals(listOf("DemoFile", "build.demo.zon"), language.filenames)
+    }
+
+    @Test
+    fun languageWithoutMatchRule_isRejected() {
+        assertRejected(
+            languageManifest(languageEntry(extensions = null, filenames = null)),
+            PluginErrorCode.FIELD_INVALID,
+            "contributes.languages[0]"
+        )
+    }
+
+    @Test
+    fun languageGrammarMustBeJson() {
+        assertRejected(
+            languageManifest(languageEntry(grammar = "syntaxes/demo.tmLanguage")),
+            PluginErrorCode.FIELD_INVALID,
+            "contributes.languages[0].grammar"
+        )
+    }
+
+    @Test
+    fun duplicateLanguageScope_isRejected() {
+        assertRejected(
+            languageManifest("${languageEntry("demo")},${languageEntry("other")}"),
+            PluginErrorCode.DUPLICATE_ID
+        )
+    }
+
+    private fun languageEntry(
+        id: String = "demo",
+        scope: String = "source.demo",
+        grammar: String = "syntaxes/demo.tmLanguage.json",
+        extensions: String? = "\"demo\", \"ZON\"",
+        filenames: String? = "\"DemoFile\", \"build.demo.zon\""
+    ): String {
+        val fields = mutableListOf(
+            "\"id\": \"$id\"",
+            "\"name\": \"Demo\"",
+            "\"scopeName\": \"$scope\"",
+            "\"grammar\": \"$grammar\""
+        )
+        extensions?.let { fields += "\"extensions\": [$it]" }
+        filenames?.let { fields += "\"filenames\": [$it]" }
+        return "{${fields.joinToString(",")}}"
+    }
+
+    private fun languageManifest(entries: String): String = """
+        {
+          "manifestVersion": 1,
+          "id": "demo.language",
+          "name": "Language Demo",
+          "version": "1.0.0",
+          "publisher": "demo",
+          "repository": "https://example.com/demo/language",
+          "description": "Language demo",
+          "license": "MIT",
+          "engines": {"pluginApi": "^1.1.0"},
+          "contributes": {
+            "languages": [$entries]
+          }
+        }
+    """.trimIndent()
+
+    private fun uiEntryManifest(entry: String): String {
+        val root = Json.parseToJsonElement(base) as JsonObject
+        return buildJsonObject {
+            root.forEach { (key, value) -> put(key, value) }
+            put("runtime", buildJsonObject {
+                put("type", "javascript")
+                put("entry", "dist/main.js")
+            })
+            put("contributes", buildJsonObject {
+                put("uiEntries", Json.parseToJsonElement("[$entry]"))
+            })
+        }.toString()
+    }
+
+    @Test
+    fun editorActionWhen_isParsed() {
+        val entry = """
+            {
+              "id": "format-json",
+              "title": "Format JSON",
+              "slot": "editor.selection.menu",
+              "handler": "editor.formatJson",
+              "when": {"extensions": ["json", "JSONC"], "filenames": ["package.json"]}
+            }
+        """.trimIndent()
+        val filter = success(uiEntryManifest(entry)).uiEntries.single().whenFilter
+        assertEquals(listOf("json", "jsonc"), filter?.extensions)
+        assertEquals(listOf("package.json"), filter?.filenames)
+    }
+
+    @Test
+    fun editorActionWhen_rejectedOutsideEditorMenu() {
+        val entry = """
+            {
+              "id": "sync",
+              "title": "Sync",
+              "slot": "drawer.footer",
+              "handler": "actions.sync",
+              "when": {"extensions": ["json"]}
+            }
+        """.trimIndent()
+        assertRejected(
+            uiEntryManifest(entry),
+            PluginErrorCode.FIELD_INVALID,
+            "contributes.uiEntries[0].when"
+        )
+    }
+
+    @Test
+    fun editorActionWhen_needsMatchRule() {
+        val entry = """
+            {
+              "id": "format-json",
+              "title": "Format JSON",
+              "slot": "editor.selection.menu",
+              "handler": "editor.formatJson",
+              "when": {}
+            }
+        """.trimIndent()
+        assertRejected(
+            uiEntryManifest(entry),
+            PluginErrorCode.FIELD_INVALID,
+            "contributes.uiEntries[0].when"
+        )
     }
 }
