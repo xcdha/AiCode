@@ -79,8 +79,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -284,10 +290,23 @@ fun ChatDrawerContent(
     }
 
     val imeInset = rememberImeBottomInset()
+    val drawerFocusManager = LocalFocusManager.current
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(settingsPageBackground())
+            // 按下抽屉内任意位置先清焦点：点搜索框以外的地方搜索框就失焦，
+            // 输入法随之收起；点中搜索框时它自己的按下事件会重新聚焦。
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type == PointerEventType.Press) {
+                            drawerFocusManager.clearFocus()
+                        }
+                    }
+                }
+            }
             .windowInsetsPadding(
                 WindowInsets.systemBars.only(
                     WindowInsetsSides.Horizontal + WindowInsetsSides.Top
@@ -975,12 +994,28 @@ private fun ChatSearchField(
     onQueryChange: (String) -> Unit,
     onClear: () -> Unit
 ) {
+    // 抽屉展开时焦点会自动落到搜索框（Compose 1.12 起的行为，代码里没有任何 requestFocus），
+    // 于是没点它也会弹出输入法。默认禁止聚焦；只有按下搜索框时才放开，用户点击照常可用。
+    var searchFocusAllowed by remember { mutableStateOf(false) }
     ModelSearchField(
         query = query,
         onQueryChange = onQueryChange,
         placeholder = stringResource(R.string.chat_search_hint),
         iconKey = "drawer.search",
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { if (!it.hasFocus) searchFocusAllowed = false }
+            .focusProperties { canFocus = searchFocusAllowed }
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type == PointerEventType.Press && !searchFocusAllowed) {
+                            searchFocusAllowed = true
+                        }
+                    }
+                }
+            },
         containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
             .compositeOver(MaterialTheme.semanticColors.cardSurface),
         placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1619,6 +1654,23 @@ private fun FileTreeActionSheet(
                     onClick = onRename
                 )
             }
+            // 删除与移除文件夹排在插件分组之前：放到分组之后会被「插件」标题吞进那一组。
+            if (node.root == null) {
+                SheetActionRow(
+                    icon = FeatherIcons.Trash2,
+                    label = stringResource(R.string.common_delete),
+                    tint = MaterialTheme.colorScheme.error,
+                    onClick = onDelete
+                )
+            }
+            onRemoveLocalFolder?.let { action ->
+                SheetActionRow(
+                    icon = FeatherIcons.X,
+                    label = stringResource(R.string.file_browser_remove_folder),
+                    tint = MaterialTheme.colorScheme.error,
+                    onClick = action
+                )
+            }
             if (pluginEntries.isNotEmpty()) {
                 Text(
                     text = stringResource(R.string.settings_plugins),
@@ -1637,22 +1689,6 @@ private fun FileTreeActionSheet(
                         }
                     )
                 }
-            }
-            if (node.root == null) {
-                SheetActionRow(
-                    icon = FeatherIcons.Trash2,
-                    label = stringResource(R.string.common_delete),
-                    tint = MaterialTheme.colorScheme.error,
-                    onClick = onDelete
-                )
-            }
-            onRemoveLocalFolder?.let { action ->
-                SheetActionRow(
-                    icon = FeatherIcons.X,
-                    label = stringResource(R.string.file_browser_remove_folder),
-                    tint = MaterialTheme.colorScheme.error,
-                    onClick = action
-                )
             }
         }
     }

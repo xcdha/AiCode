@@ -82,6 +82,7 @@ import com.bysqh.guru.feature.settings.data.repository.SubagentTierSettingsRepos
 import com.bysqh.guru.feature.settings.data.repository.ExecutionModeHolder
 import com.bysqh.guru.feature.settings.data.repository.ExecutionModeRepository
 import com.bysqh.guru.feature.settings.data.repository.GeneralSettingsRepository
+import com.bysqh.guru.feature.settings.data.repository.GestureSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.DEFAULT_SFTP_CHANNEL_LIMIT
 import com.bysqh.guru.feature.settings.data.repository.AgentSoundSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.KeepaliveSettingsRepository
@@ -391,6 +392,7 @@ class SettingsViewModel @Inject constructor(
     private val liveNotificationSettingsRepository: LiveNotificationSettingsRepository,
     private val approvalNotificationSettingsRepository: ApprovalNotificationSettingsRepository,
     private val generalSettingsRepository: GeneralSettingsRepository,
+    private val gestureSettingsRepository: GestureSettingsRepository,
     private val languageSettingsRepository: LanguageSettingsRepository,
     private val mcpConfigRepository: McpConfigRepository,
     private val mcpManager: McpManager,
@@ -660,6 +662,12 @@ class SettingsViewModel @Inject constructor(
 
     private val _uiStyle = MutableStateFlow(UiStyle.STANDARD)
     val uiStyle: StateFlow<UiStyle> = _uiStyle.asStateFlow()
+
+    private val _swipeBackEnabled = MutableStateFlow(true)
+    val swipeBackEnabled: StateFlow<Boolean> = _swipeBackEnabled.asStateFlow()
+
+    private val _predictiveBackEnabled = MutableStateFlow(true)
+    val predictiveBackEnabled: StateFlow<Boolean> = _predictiveBackEnabled.asStateFlow()
 
     private val _pureBlack = MutableStateFlow(false)
     val pureBlack: StateFlow<Boolean> = _pureBlack.asStateFlow()
@@ -1144,6 +1152,8 @@ class SettingsViewModel @Inject constructor(
             launch { themeSettingsRepository.uiStyleFlow.collectLatest { _uiStyle.value = it } }
             launch { themeSettingsRepository.pureBlackFlow.collectLatest { _pureBlack.value = it } }
             launch { themeSettingsRepository.interfaceScaleFlow.collectLatest { _interfaceScale.value = it } }
+            launch { gestureSettingsRepository.swipeBackFlow.collectLatest { _swipeBackEnabled.value = it } }
+            launch { gestureSettingsRepository.predictiveBackFlow.collectLatest { _predictiveBackEnabled.value = it } }
 
             launch {
                 backgroundSettingsRepository.imagePathFlow.collectLatest {
@@ -2732,6 +2742,14 @@ class SettingsViewModel @Inject constructor(
 
     fun setUiStyle(value: UiStyle) {
         viewModelScope.launch { themeSettingsRepository.setUiStyle(value) }
+    }
+
+    fun setSwipeBackEnabled(enabled: Boolean) {
+        viewModelScope.launch { gestureSettingsRepository.setSwipeBack(enabled) }
+    }
+
+    fun setPredictiveBackEnabled(enabled: Boolean) {
+        viewModelScope.launch { gestureSettingsRepository.setPredictiveBack(enabled) }
     }
 
     fun setPureBlack(enabled: Boolean) {

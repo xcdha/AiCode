@@ -72,6 +72,8 @@ internal fun AppearanceSettingsSection(
     val uiStyle by viewModel.uiStyle.collectAsStateWithLifecycle()
     val pureBlack by viewModel.pureBlack.collectAsStateWithLifecycle()
     val interfaceScale by viewModel.interfaceScale.collectAsStateWithLifecycle()
+    val swipeBackEnabled by viewModel.swipeBackEnabled.collectAsStateWithLifecycle()
+    val predictiveBackEnabled by viewModel.predictiveBackEnabled.collectAsStateWithLifecycle()
 
     val systemDark = isSystemInDarkTheme()
     val effectiveDark = when (themeMode) {
@@ -197,6 +199,25 @@ internal fun AppearanceSettingsSection(
 
         SettingsGroupHeader(text = stringResource(R.string.appearance_group_effects))
         SettingsGroup {
+            SettingsRow(
+                title = stringResource(R.string.appearance_swipe_back),
+                subtitle = stringResource(R.string.appearance_swipe_back_desc),
+                trailing = { AppSwitch(checked = swipeBackEnabled, onCheckedChange = viewModel::setSwipeBackEnabled) }
+            )
+            SettingsDivider()
+            SettingsRow(
+                title = stringResource(R.string.appearance_predictive_back),
+                subtitle = stringResource(R.string.appearance_predictive_back_desc),
+                enabled = swipeBackEnabled,
+                trailing = {
+                    AppSwitch(
+                        checked = predictiveBackEnabled && swipeBackEnabled,
+                        onCheckedChange = viewModel::setPredictiveBackEnabled,
+                        enabled = swipeBackEnabled
+                    )
+                }
+            )
+            SettingsDivider()
             SettingsRow(
                 title = stringResource(R.string.appearance_pure_black),
                 subtitle = stringResource(
