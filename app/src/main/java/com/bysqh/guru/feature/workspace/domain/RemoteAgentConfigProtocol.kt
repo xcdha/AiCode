@@ -139,7 +139,7 @@ internal object RemoteAgentConfigProtocol {
             [ -d "${'$'}root" ] && [ -r "${'$'}root" ] && [ -x "${'$'}root" ] || exit 23
             cd "${'$'}root"
             {
-                find . -maxdepth $depth \( -type f -o -type l \) $pattern -exec sh -c ${quote(worker)} aicode-config {} + || exit 30
+                find . -maxdepth $depth \( -type f -o -type l \) $pattern -exec sh -c ${quote(worker)} guru-config {} + || exit 30
                 printf 'END\n'
             } | (
                 count=0
@@ -164,7 +164,7 @@ internal object RemoteAgentConfigProtocol {
                 printf 'END\n'
             )
         """.trimIndent()
-        return "sh -c ${quote(script)} aicode-config ${quote(root)}"
+        return "sh -c ${quote(script)} guru-config ${quote(root)}"
     }
 
     fun bodiesCommand(root: String): String {
@@ -197,7 +197,7 @@ internal object RemoteAgentConfigProtocol {
             if IFS= read -r extra; then exit 29; fi
             printf 'END\n'
         """.trimIndent()
-        return "sh -c ${quote(script)} aicode-config ${quote(root)}"
+        return "sh -c ${quote(script)} guru-config ${quote(root)}"
     }
 
     private fun lines(bytes: ByteArray, header: String): List<String> {

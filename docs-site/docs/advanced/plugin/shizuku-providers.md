@@ -25,7 +25,7 @@ const result = await aicode.shizuku.exec('settings get global airplane_mode_on',
 进程调用：
 
 ```ts
-import { hostCall } from '@jieapi/plugin-sdk';
+import { hostCall } from '@xcdha/plugin-sdk';
 
 const result = await hostCall('host.shizuku.exec', {
   command: 'settings get global airplane_mode_on',

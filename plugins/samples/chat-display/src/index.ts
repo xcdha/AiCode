@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { definePlugin, hostCall, type PluginArgs, type PluginHandler } from '@jieapi/plugin-sdk';
+import { definePlugin, hostCall, type PluginArgs, type PluginHandler } from '@xcdha/plugin-sdk';
 
 const PLUGIN_ID = 'jieapi.chat-display-demo';
 const PLUGIN_ID_PATTERN = PLUGIN_ID.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

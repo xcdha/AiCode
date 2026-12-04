@@ -5,7 +5,7 @@ import com.bysqh.guru.core.watch.FileChange
 import com.bysqh.guru.core.watch.FileChangeHub
 import com.bysqh.guru.feature.agent.domain.container.ContainerInstaller
 import com.bysqh.guru.feature.workspace.domain.FileAccessProvider
-import com.bysqh.guru.feature.workspace.domain.ProjectAicodeRoot
+import com.bysqh.guru.feature.workspace.domain.ProjectGuruRoot
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -29,8 +29,8 @@ import kotlinx.serialization.json.putJsonArray
 
 /**
  * 子代理启停配置持久化，与技能的 `skills.json` 同一套约定，支持全局 + 项目级两级：
- * - 全局：当前执行环境的 `~/.aicode/agents.json`（跨项目保留）；
- * - 项目级：`workspacePath/.aicode/agents.json`（随工作区走，可 git 追踪）。
+ * - 全局：当前执行环境的 `~/.guru/agents.json`（跨项目保留）；
+ * - 项目级：`workspacePath/.guru/agents.json`（随工作区走，可 git 追踪）。
  *
  * 格式 `{"disabled": ["name-a"]}`，只存禁用名单；生效禁用集合 = 全局 + 项目并集。
  * 每次读取都从磁盘加载，外部手工编辑即时生效；名单里已不存在的子代理名在过滤时天然被忽略。
@@ -38,14 +38,14 @@ import kotlinx.serialization.json.putJsonArray
 @Singleton
 class AgentDefinitionConfigRepository @Inject constructor(
     private val containerInstaller: ContainerInstaller,
-    private val projectAicodeRoot: ProjectAicodeRoot,
+    private val projectGuruRoot: ProjectGuruRoot,
     private val fileChangeHub: FileChangeHub,
     private val fileAccess: FileAccessProvider
 ) {
     /** 本地全局配置文件，仅用于宿主文件变更监听。 */
-    private fun globalFile(): File = File(containerInstaller.aicodeDir, CONFIG_FILE)
+    private fun globalFile(): File = File(containerInstaller.guruDir, CONFIG_FILE)
 
-    private fun projectFile(): File = File(projectAicodeRoot.current(), CONFIG_FILE)
+    private fun projectFile(): File = File(projectGuruRoot.current(), CONFIG_FILE)
 
     // ── 外部变更监听：容器内/手工直接增删改子代理目录或 agents.json 后，数秒内通知 UI 刷新 ──
 
@@ -56,10 +56,10 @@ class AgentDefinitionConfigRepository @Inject constructor(
      * [FileChangeHub] 监听子代理目录与两个 agents.json，无人订阅时零开销。
      */
     val changes: SharedFlow<Unit> = merge(
-        fileChangeHub.watchAicode(AGENTS_DIR, recursive = true),
-        fileChangeHub.watchAicode(),
-        fileChangeHub.watchWorkspace("${FileChangeHub.CONTAINER_ROOT}/$AICODE_DIR/$AGENTS_DIR", recursive = true),
-        fileChangeHub.watchWorkspace("${FileChangeHub.CONTAINER_ROOT}/$AICODE_DIR")
+        fileChangeHub.watchGuru(AGENTS_DIR, recursive = true),
+        fileChangeHub.watchGuru(),
+        fileChangeHub.watchWorkspace("${FileChangeHub.CONTAINER_ROOT}/$GURU_DIR/$AGENTS_DIR", recursive = true),
+        fileChangeHub.watchWorkspace("${FileChangeHub.CONTAINER_ROOT}/$GURU_DIR")
     ).mapNotNull { batch ->
         if (!batch.changes.any(::isAgentChange)) return@mapNotNull null
         FileLogger.i(TAG, "检测到子代理目录或配置变化，已通知刷新")
@@ -71,9 +71,9 @@ class AgentDefinitionConfigRepository @Inject constructor(
         val path = change.hostPath
         if (path == globalFile().absolutePath) return true
         if (path == projectFile().absolutePath) return true
-        val globalAgents = File(containerInstaller.aicodeDir, AGENTS_DIR).absolutePath
+        val globalAgents = File(containerInstaller.guruDir, AGENTS_DIR).absolutePath
         if (path == globalAgents || path.startsWith("$globalAgents/")) return true
-        val projectAgents = File(projectAicodeRoot.current(), AGENTS_DIR).absolutePath
+        val projectAgents = File(projectGuruRoot.current(), AGENTS_DIR).absolutePath
         return path == projectAgents || path.startsWith("$projectAgents/")
     }
 
@@ -104,8 +104,8 @@ class AgentDefinitionConfigRepository @Inject constructor(
     companion object {
         private const val TAG = "AgentDefinitionConfigRepository"
         private const val CONFIG_FILE = "agents.json"
-        private const val GLOBAL_CONFIG_PATH = "~/.aicode/$CONFIG_FILE"
-        private const val AICODE_DIR = ".aicode"
+        private const val GLOBAL_CONFIG_PATH = "~/.guru/$CONFIG_FILE"
+        private const val GURU_DIR = ".guru"
         private const val AGENTS_DIR = "agents"
         private val JSON = Json { ignoreUnknownKeys = true; isLenient = true }
         private val PRETTY_JSON = Json { prettyPrint = true }

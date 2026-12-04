@@ -266,7 +266,7 @@ internal suspend fun copyUriToWorkspace(
     fileAccess: FileAccessProvider,
     includeImageData: Boolean = false
 ): UploadedWorkspaceFile = withContext(Dispatchers.IO) {
-    val attachmentsDir = "${WorkspacePathMapper.CONTAINER_ROOT}/.aicode/attachments"
+    val attachmentsDir = "${WorkspacePathMapper.CONTAINER_ROOT}/.guru/attachments"
     val fileName = uniqueUploadName(fileAccess, attachmentsDir, safeUploadFileName(context, uri))
     val containerPath = "$attachmentsDir/$fileName"
 
@@ -286,7 +286,7 @@ internal suspend fun copyUriToWorkspace(
     val image: AgentImage?
     if (includeImageData) {
         // 先流式落入 cache 临时文件再走 BitmapFactory.decodeFile，避免最高 40MB 原图整份读入 Java 堆。
-        val tempFile = File.createTempFile("aicode-img-", ".upload", context.cacheDir)
+        val tempFile = File.createTempFile("guru-img-", ".upload", context.cacheDir)
         try {
             val totalWritten = context.contentResolver.openInputStream(uri)?.use { input ->
                 tempFile.outputStream().use { output ->

@@ -21,7 +21,7 @@ import java.io.File
  *
  * 设置页面板与进入设置时的预热共用同一套配置，避免两处各写一份导致行为不一致。
  * 页面资源只经 [WebViewAssetLoader] 的虚拟域加载：`/plugin/` 映射插件安装目录，
- * `/__aicode/` 提供宿主的 `aicode.js` 与动态主题变量，不暴露本地文件系统。
+ * `/__aicode/` 提供宿主的 `guru.js` 与动态主题变量，不暴露本地文件系统。
  *
  * HTML 响应附带 CSP，禁止远程脚本、iframe 与 object；资源字节走进程内缓存减少重复读盘，
  * 但响应头保持 `Cache-Control: no-store`，插件覆盖与 APK 更新后 WebView 不会继续用旧内容。
@@ -71,9 +71,12 @@ internal object PluginWebViewFactory {
         onMainFrameError: () -> Unit,
         onRenderProcessGone: (WebView) -> Unit = {}
     ): WebView {
+        val hostUi = HostUiAssetHandler(context) { themeVariables() }
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/plugin/", PluginPageAssetHandler(page.installDir.canonicalFile))
-            .addPathHandler("/__aicode/", HostUiAssetHandler(context) { themeVariables() })
+            .addPathHandler("/__guru/", hostUi)
+            // 兼容别名：已有插件页面写死 /__aicode/aicode.js，同一 handler 继续供文件。
+            .addPathHandler("/__aicode/", hostUi)
             .build()
 
         return WebView(ContextThemeWrapper(context, webViewThemeRes(dark))).apply {
@@ -147,7 +150,7 @@ internal object PluginWebViewFactory {
     }
 
     fun webViewThemeRes(dark: Boolean): Int =
-        if (dark) R.style.Theme_AICode_WebView_Dark else R.style.Theme_AICode_WebView
+        if (dark) R.style.Theme_Guru_WebView_Dark else R.style.Theme_Guru_WebView
 
     private class PluginPageAssetHandler(private val root: File) : WebViewAssetLoader.PathHandler {
         override fun handle(path: String): WebResourceResponse? {
@@ -193,11 +196,17 @@ internal object PluginWebViewFactory {
         }
 
         private fun cachedBytes(path: String): ByteArray? {
+            // 旧文件名映射：老插件页面引用 aicode.js / aicode-ui-vue.js，实件已改名 guru.js / guru-ui-vue.js。
+            val resolved = when (path) {
+                "aicode.js" -> "guru.js"
+                "aicode-ui-vue.js" -> "guru-ui-vue.js"
+                else -> path
+            }
             // 宿主资源随 APK 固定，进程内不会变化，键只用路径。
-            val key = "host:$path"
+            val key = "host:$resolved"
             ResourceCache.get(key)?.let { return it }
             val bytes = runCatching {
-                context.assets.open("plugin-ui/$path").use { it.readBytes() }
+                context.assets.open("plugin-ui/$resolved").use { it.readBytes() }
             }.getOrNull() ?: return null
             ResourceCache.put(key, bytes)
             return bytes
@@ -205,7 +214,7 @@ internal object PluginWebViewFactory {
     }
 
     /**
-     * 插件页资源禁用浏览器缓存：APK 更新后 WebView 不能继续用旧版 aicode.js。
+     * 插件页资源禁用浏览器缓存：APK 更新后 WebView 不能继续用旧版 guru.js。
      * 内存缓存只省掉重复读盘，不改变这条响应头。
      */
     private fun webResource(mime: String, bytes: ByteArray): WebResourceResponse =

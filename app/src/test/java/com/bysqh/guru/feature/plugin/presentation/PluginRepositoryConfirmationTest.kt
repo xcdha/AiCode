@@ -9,15 +9,15 @@ class PluginRepositoryConfirmationTest {
     @Test
     fun shortGitHubRepositoryMatchesFullAddress() {
         assertEquals(
-            normalizeRepositoryInput("https://github.com/wxichen/aicode-plugins"),
-            normalizeRepositoryInput("wxichen/aicode-plugins")
+            normalizeRepositoryInput("https://github.com/wxichen/guru-plugins"),
+            normalizeRepositoryInput("wxichen/guru-plugins")
         )
     }
 
     @Test
     fun differentRepositoryDoesNotMatch() {
         assertNotEquals(
-            normalizeRepositoryInput("wxichen/aicode-plugins"),
+            normalizeRepositoryInput("wxichen/guru-plugins"),
             normalizeRepositoryInput("wxichen/other-plugin")
         )
     }

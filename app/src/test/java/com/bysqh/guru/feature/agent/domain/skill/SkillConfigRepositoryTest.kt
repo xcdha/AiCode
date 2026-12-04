@@ -3,7 +3,7 @@ package com.bysqh.guru.feature.agent.domain.skill
 import com.bysqh.guru.core.watch.FileChangeHub
 import com.bysqh.guru.feature.agent.domain.container.ContainerInstaller
 import com.bysqh.guru.feature.workspace.domain.FileAccessProvider
-import com.bysqh.guru.feature.workspace.domain.ProjectAicodeRoot
+import com.bysqh.guru.feature.workspace.domain.ProjectGuruRoot
 import io.mockk.Called
 import io.mockk.every
 import io.mockk.mockk
@@ -34,23 +34,23 @@ class SkillConfigRepositoryTest {
         activeGlobalRoot = tempFolder.newFolder("remote-global")
         projectRoot = tempFolder.newFolder("project-config")
         val installer = mockk<ContainerInstaller>()
-        every { installer.aicodeDir } returns localGlobalRoot
-        val projectAicodeRoot = mockk<ProjectAicodeRoot>()
-        every { projectAicodeRoot.current() } returns projectRoot
+        every { installer.guruDir } returns localGlobalRoot
+        val projectGuruRoot = mockk<ProjectGuruRoot>()
+        every { projectGuruRoot.current() } returns projectRoot
         val hub = mockk<FileChangeHub>()
-        every { hub.watchAicode(any(), any(), any(), any(), any()) } returns emptyFlow()
+        every { hub.watchGuru(any(), any(), any(), any(), any()) } returns emptyFlow()
         every { hub.watchWorkspace(any(), any(), any(), any(), any()) } returns emptyFlow()
         fileAccess = mockk()
-        every { fileAccess.isFile("~/.aicode/skills.json") } answers {
+        every { fileAccess.isFile("~/.guru/skills.json") } answers {
             File(activeGlobalRoot, "skills.json").isFile
         }
-        every { fileAccess.readFile("~/.aicode/skills.json") } answers {
+        every { fileAccess.readFile("~/.guru/skills.json") } answers {
             File(activeGlobalRoot, "skills.json").readText()
         }
-        every { fileAccess.writeFile("~/.aicode/skills.json", any(), any(), any()) } answers {
+        every { fileAccess.writeFile("~/.guru/skills.json", any(), any(), any()) } answers {
             File(activeGlobalRoot, "skills.json").writeText(secondArg())
         }
-        repository = SkillConfigRepository(installer, projectAicodeRoot, hub, fileAccess)
+        repository = SkillConfigRepository(installer, projectGuruRoot, hub, fileAccess)
     }
 
     @Test
@@ -77,7 +77,7 @@ class SkillConfigRepositoryTest {
         assertEquals(setOf("new", "project"), repository.disabledNames())
         assertEquals(setOf("local"), SkillConfigRepository.readDisabled(localFile))
         assertEquals(setOf("project"), SkillConfigRepository.readDisabled(File(projectRoot, "skills.json")))
-        verify(exactly = 2) { fileAccess.writeFile("~/.aicode/skills.json", any(), any(), any()) }
+        verify(exactly = 2) { fileAccess.writeFile("~/.guru/skills.json", any(), any(), any()) }
     }
 
     @Test

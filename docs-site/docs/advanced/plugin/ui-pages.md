@@ -92,7 +92,7 @@ HTML 壳的完整写法见[页面构建](/advanced/plugin/source-build#html-壳)
 
 宿主请求返回 Promise，失败时 reject 一个包含 `code` 与 `message` 的 Error。`events.on` 同步返回取消函数，`ui.onBack` 返回的 Promise 解析为取消函数。每次宿主请求都会校验页面所属插件仍启用且属于同一次安装，停用或替换后的旧页面不能继续调用宿主能力。
 
-TypeScript 页面可直接使用 SDK 的 `@jieapi/plugin-sdk/page` 入口：它按本页的方法表声明了 `window.aicode`，并为 `fs.changed`、`chat.run.finished` 等事件提供 payload 类型，配置方式见[页面类型提示](/advanced/plugin/source-build#页面类型提示)。
+TypeScript 页面可直接使用 SDK 的 `@xcdha/plugin-sdk/page` 入口：它按本页的方法表声明了 `window.aicode`，并为 `fs.changed`、`chat.run.finished` 等事件提供 payload 类型，配置方式见[页面类型提示](/advanced/plugin/source-build#页面类型提示)。
 
 ### 基础
 

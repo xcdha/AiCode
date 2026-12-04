@@ -7,7 +7,7 @@ import com.bysqh.guru.feature.agent.domain.container.ContainerInstaller
 import com.bysqh.guru.feature.settings.data.repository.ContainerSettingsRepository
 import com.bysqh.guru.feature.workspace.data.repository.WorkspaceRepository
 import com.bysqh.guru.feature.workspace.domain.PathHomeResolver
-import com.bysqh.guru.feature.workspace.domain.ProjectAicodeRoot
+import com.bysqh.guru.feature.workspace.domain.ProjectGuruRoot
 import com.bysqh.guru.feature.workspace.domain.WorkspacePathMapper
 import io.mockk.every
 import io.mockk.mockk
@@ -33,7 +33,7 @@ class PermissionRulesRepositoryTest {
 
     private lateinit var repository: PermissionRulesRepository
     private lateinit var workspace: WorkspaceRepository
-    private lateinit var projectRoot: ProjectAicodeRoot
+    private lateinit var projectRoot: ProjectGuruRoot
     private lateinit var workspaceDir: File
     private lateinit var target: File
     private lateinit var link: File
@@ -51,13 +51,13 @@ class PermissionRulesRepositoryTest {
         val changes: FileChangeHub = mockk()
         val filesDir = tmp.newFolder("files")
         workspaceDir = tmp.newFolder("workspace")
-        target = File(workspaceDir, "project/.aicode").apply { mkdirs() }
-        link = File(workspaceDir, ".aicode")
-        Files.createSymbolicLink(link.toPath(), File("/root/workspace/project/.aicode").toPath())
+        target = File(workspaceDir, "project/.guru").apply { mkdirs() }
+        link = File(workspaceDir, ".guru")
+        Files.createSymbolicLink(link.toPath(), File("/root/workspace/project/.guru").toPath())
         every { context.filesDir } returns filesDir
         every { workspace.currentPath() } returns workspaceDir.absolutePath
         every { workspace.current } returns MutableStateFlow(null)
-        every { installer.aicodeDir } returns File(filesDir, "aicode")
+        every { installer.guruDir } returns File(filesDir, "guru")
         every { installer.rootfsDirFor(any()) } returns File(filesDir, "rootfs")
         every { settings.activeProfileFlow } returns emptyFlow()
         every { home.home() } returns "/root"

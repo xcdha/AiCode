@@ -24,7 +24,7 @@ const PLUGIN_ROOTS = ['plugins/samples'];
 const ENTRY_CANDIDATES = ['src/index.ts', 'src/main.ts'];
 const DEFAULT_OUTPUT = 'dist/main.js';
 const SDK_ALIAS = {
-  '@jieapi/plugin-sdk': path.join(ROOT, 'plugins/sdk/src/index.ts')
+  '@xcdha/plugin-sdk': path.join(ROOT, 'plugins/sdk/src/index.ts')
 };
 const MAX_ENTRY_BYTES = 512 * 1024;
 

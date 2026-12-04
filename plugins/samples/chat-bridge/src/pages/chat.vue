@@ -60,7 +60,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { AicodeEvent, AicodeEventPayloads, JsonValue } from '@jieapi/plugin-sdk/page';
+import type { AicodeEvent, AicodeEventPayloads, JsonValue } from '@xcdha/plugin-sdk/page';
 
 const STORAGE_PATH = 'data://chat-bridge.json';
 const MAX_MESSAGES = 300;

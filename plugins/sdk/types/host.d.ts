@@ -3,7 +3,7 @@
  *
  * 对应宿主 `PluginRuntimeManager.hostRequest` 的分发表：插件常驻进程（JavaScript / Python）
  * 通过 `hostCall(method, params)` 调用宿主，`method` 即本文件 {@link HostMethodMap} 的键。
- * 与页面桥（`@jieapi/plugin-sdk/page`）不是同一套：页面桥跑在 WebView 里、方法名不带前缀、
+ * 与页面桥（`@xcdha/plugin-sdk/page`）不是同一套：页面桥跑在 WebView 里、方法名不带前缀、
  * 能力面也不完全一致，别把两者混用。
  *
  * 本文件只含类型，没有运行时代码。**刻意不从 `./aicode` 引入类型**：那边末尾有

@@ -322,7 +322,7 @@ class PluginIndexClient @Inject constructor(
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "aicode-plugin-index")
+            .header("User-Agent", "guru-plugin-index")
             .header("X-GitHub-Api-Version", "2022-11-28")
             .build()
         val call = http.newCall(request)
@@ -362,7 +362,7 @@ class PluginIndexClient @Inject constructor(
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
         client: OkHttpClient = http
     ): ByteArray = suspendCancellableCoroutine { cont ->
-        val builder = Request.Builder().url(url).header("User-Agent", "aicode-plugin-index")
+        val builder = Request.Builder().url(url).header("User-Agent", "guru-plugin-index")
         if (noCache) builder.cacheControl(CacheControl.Builder().noCache().build())
         val call = client.newCall(builder.build())
         cont.invokeOnCancellation { call.cancel() }

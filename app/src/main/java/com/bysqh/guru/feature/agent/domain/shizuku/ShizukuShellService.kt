@@ -64,7 +64,7 @@ class ShizukuShellService : IShizukuShellService.Stub() {
     private fun createOutputFile(): File {
         val dir = TEMP_DIRS.map(::File).firstOrNull { it.isDirectory && it.canWrite() }
             ?: throw IOException("没有可写的临时目录")
-        return File.createTempFile("aicode-shizuku-", ".out", dir)
+        return File.createTempFile("guru-shizuku-", ".out", dir)
     }
 
     companion object {

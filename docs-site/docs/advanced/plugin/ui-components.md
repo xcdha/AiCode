@@ -130,7 +130,7 @@ await aicode.ui.setOverlay(false);
 插件进程用 SDK 主动推送事件：
 
 ```ts
-import { emit } from '@jieapi/plugin-sdk';
+import { emit } from '@xcdha/plugin-sdk';
 
 emit('records.changed', {count: 4});
 ```

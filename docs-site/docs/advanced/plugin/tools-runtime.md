@@ -81,7 +81,7 @@ TypeScript SDK 负责消息收发；使用其他语言或自行接入协议时�
 | `AICODE_IPC_SOCKET` | 容器内 Unix Domain Socket 文件路径 |
 | `AICODE_IPC_TOKEN` | 建连首帧握手用的鉴权令牌 |
 
-使用 `@jieapi/plugin-sdk` 的 `definePlugin(...)` 时，SDK 会自动在 `AICODE_IPC_SOCKET` 创建监听服务端并在就绪后向 `stdout` 发送 `{"jsonrpc":"2.0","method":"ipc.ready","params":{"socket":...}}`。宿主连接后立即发送 `PING` 帧携带 `{"token": "..."}`，校验通过后回复 `PONG` 完成握手；此后 `hostCall`、`emit` 与 `backend.invoke` / `workflow.invoke` 均优先复用该二进制通道，未连接或通道不可用时无缝回退到 `stdin`/`stdout` NDJSON。
+使用 `@xcdha/plugin-sdk` 的 `definePlugin(...)` 时，SDK 会自动在 `AICODE_IPC_SOCKET` 创建监听服务端并在就绪后向 `stdout` 发送 `{"jsonrpc":"2.0","method":"ipc.ready","params":{"socket":...}}`。宿主连接后立即发送 `PING` 帧携带 `{"token": "..."}`，校验通过后回复 `PONG` 完成握手；此后 `hostCall`、`emit` 与 `backend.invoke` / `workflow.invoke` 均优先复用该二进制通道，未连接或通道不可用时无缝回退到 `stdin`/`stdout` NDJSON。
 
 二进制帧采用 16 字节大端（Big-Endian）帧头，将调度元数据与原始二进制载荷分离（免去 Base64 编码与 JSON 转义开销）：
 
@@ -100,7 +100,7 @@ TypeScript SDK 负责消息收发；使用其他语言或自行接入协议时�
 
 进程侧统一通过 `hostCall('host.方法', {参数})` 调用；页面桥的部分方法使用位置参数，不能直接照搬调用形式。
 
-方法名与入参在 SDK 里有类型声明（`@jieapi/plugin-sdk` 的 `HostMethodMap`）：不写泛型时，方法名有补全、拼错会在编译期报错，参数与返回值自动推导；需要自己指定返回类型时仍可写 `hostCall<T>('host.方法', {参数})`，这种写法只校验字段名与字段类型，不校验字段与方法是否对应——能用推导就别写泛型。
+方法名与入参在 SDK 里有类型声明（`@xcdha/plugin-sdk` 的 `HostMethodMap`）：不写泛型时，方法名有补全、拼错会在编译期报错，参数与返回值自动推导；需要自己指定返回类型时仍可写 `hostCall<T>('host.方法', {参数})`，这种写法只校验字段名与字段类型，不校验字段与方法是否对应——能用推导就别写泛型。
 
 自行实现协议时，方法名以宿主实际支持为准，写错会在运行期返回 `METHOD_UNKNOWN`。下表与 SDK 声明一一对应。
 
@@ -278,7 +278,7 @@ TypeScript SDK 负责消息收发；使用其他语言或自行接入协议时�
 - 答案只返回给首次挂起的原调用一次。用户点「补充」时返回 `dismissed`；超时返回 `timeout`；远端撤回、会话被移除、插件停用/重装或会话 backend/workspace 变化时返回 `cancelled` 并带 `reason`。`cancelQuestion` 的 `cancelled` 表示本次调用是否真的撤回：重复撤回或撤销已答/已超时的问题时只返回原终态且 `cancelled: false`，不会覆盖终态；未知 `requestId` 返回 `not_found`。
 
 ```ts
-import { sessions } from '@jieapi/plugin-sdk';
+import { sessions } from '@xcdha/plugin-sdk';
 
 const sessionId = 'demo.remote:harness|s1'; // <sourceKey>|<sessionId>
 const requestId = 'deploy-choice-1';
@@ -467,7 +467,7 @@ handler 返回 `{ data, offset, size, eof, mimeType? }`，规则与 `host.workfl
 handler 可返回字符串、数字、布尔、数组或对象。抛出的异常会作为工具错误返回给 AI。
 
 ```ts
-import { definePlugin, hostCall } from '@jieapi/plugin-sdk';
+import { definePlugin, hostCall } from '@xcdha/plugin-sdk';
 
 definePlugin({
   handlers: {

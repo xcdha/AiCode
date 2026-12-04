@@ -352,7 +352,7 @@
     <string name="provider_test_resp_body">Response Body</string>
     <string name="provider_test_error_detail">Error Stack</string>
     <string name="provider_dashboard_test_failed">Execution Failed</string>
-    <string name="provider_dashboard_no_scripts">No scripts found in ~/.aicode/scripts/</string>
+    <string name="provider_dashboard_no_scripts">No scripts found in ~/.guru/scripts/</string>
     <string name="provider_dashboard_select_title">Select Dashboard Script</string>
     <string name="provider_dashboard_clear_script">None (Clear script)</string>
     <string name="provider_dashboard_loading">Loading dashboard...</string>
@@ -1586,7 +1586,7 @@
     <!-- Subagent Settings -->
     <string name="settings_subagents">Subagents</string>
     <string name="subagents_empty">No custom subagents yet</string>
-    <string name="subagents_empty_hint">Tap + in the top bar to create one, or drop an agent\'s .md definition into ~/.aicode/agents/</string>
+    <string name="subagents_empty_hint">Tap + in the top bar to create one, or drop an agent\'s .md definition into ~/.guru/agents/</string>
     <string name="subagents_no_project">No subagents in this project</string>
     <string name="subagents_no_global">No global subagents</string>
     <string name="subagents_delete_confirm_title">Delete subagent</string>
@@ -2268,7 +2268,7 @@
     <string name="plugins_runtime_support_python">Python</string>
     <string name="plugins_runtime_current_title">Current status</string>
     <string name="plugins_runtime_hint_ready">The plugin runtime is ready. Plugin processes start in the container when needed.</string>
-    <string name="plugins_runtime_hint_uninitialized">The container is installed, but its base environment is not ready. Open the terminal to finish initialization, or run aicode to install the required runtimes.</string>
+    <string name="plugins_runtime_hint_uninitialized">The container is installed, but its base environment is not ready. Open the terminal to finish initialization, or run guru to install the required runtimes.</string>
     <string name="plugins_runtime_hint_not_installed">The container is not installed. Open the terminal to install and initialize it first.</string>
     <string name="plugins_runtime_hint_checking">Checking the plugin runtime environment…</string>
     <string name="plugins_config_card_title">Plugin Configuration</string>

@@ -40,7 +40,7 @@ class ViewImageToolTest {
 
     @Test
     fun viewImage_attachesPngFromRemoteCopy() = runTest {
-        val copy = temporaryFolder.newFile("aicode_remote_image.copy")
+        val copy = temporaryFolder.newFile("guru_remote_image.copy")
         val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
         copy.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         bitmap.recycle()
@@ -54,7 +54,7 @@ class ViewImageToolTest {
 
     @Test
     fun viewImage_rejectsNonImageFromRemoteCopy() = runTest {
-        val copy = temporaryFolder.newFile("aicode_remote_image.copy").apply { writeText("not an image") }
+        val copy = temporaryFolder.newFile("guru_remote_image.copy").apply { writeText("not an image") }
 
         val result = viewImage(copy)
         assertTrue(result.toString(), result is ToolResult.Error)

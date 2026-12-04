@@ -1,4 +1,4 @@
-import { definePlugin, permissions } from '@jieapi/plugin-sdk';
+import { definePlugin, permissions } from '@xcdha/plugin-sdk';
 import { actions } from './handlers/actions';
 import { tools } from './handlers/tools';
 

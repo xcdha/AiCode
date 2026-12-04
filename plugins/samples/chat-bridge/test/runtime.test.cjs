@@ -18,7 +18,7 @@ buildSync({
   format: 'cjs',
   target: 'node12',
   logLevel: 'silent',
-  alias: { '@jieapi/plugin-sdk': sdkEntry }
+  alias: { '@xcdha/plugin-sdk': sdkEntry }
 });
 process.on('exit', () => {
   try {

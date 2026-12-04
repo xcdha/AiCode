@@ -57,7 +57,7 @@ class ContainerRuntimeTest {
     @Test
     fun resolveEffectiveRuntime_withoutTawcrootBinaryOrQ_fallsBackToProot() {
         val rootfs = tempFolder.newFolder("rootfs")
-        val aicodeDir = tempFolder.newFolder("aicode")
+        val guruDir = tempFolder.newFolder("guru")
         val nativeDir = tempFolder.newFolder("native")
         val prootBin = File(nativeDir, "libproot.so").apply { writeText("") }
         val loader = File(nativeDir, "libproot-loader.so").apply { writeText("") }
@@ -72,7 +72,7 @@ class ContainerRuntimeTest {
         every { settingsRepo.activeProfileFlow } returns flowOf(ContainerProfile.BUILTIN_ALPINE)
         every { installer.rootfsDirFor(any()) } returns rootfs
         every { installer.prootTmpDirFor(any()) } returns File(rootfs, "tmp")
-        every { installer.aicodeDir } returns aicodeDir
+        every { installer.guruDir } returns guruDir
         every { installer.prootBin } returns prootBin
         every { installer.prootLoader } returns loader
         every { installer.prootLoader32 } returns loader32

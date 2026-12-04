@@ -1,4 +1,4 @@
-import { emitWorkflowEvent, hostCall, sessions, workspaces } from '@jieapi/plugin-sdk';
+import { emitWorkflowEvent, hostCall, sessions, workspaces } from '@xcdha/plugin-sdk';
 import type {
   AgentHttpBeforePayload,
   AicodeErrorCode,
@@ -32,7 +32,7 @@ import type {
   WorkflowTurnCancelParams,
   WorkflowTurnRequest,
   WorkspaceItem
-} from '@jieapi/plugin-sdk';
+} from '@xcdha/plugin-sdk';
 
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
@@ -149,7 +149,7 @@ export type IsForegroundResultType = Assert<
 >;
 export type TipResultType = Assert<Equal<HostResultOf<'host.tip'>, TipResult>>;
 export type TerminalListResultType = Assert<
-  Equal<HostResultOf<'host.terminal.list'>, import('@jieapi/plugin-sdk').TerminalTab[]>
+  Equal<HostResultOf<'host.terminal.list'>, import('@xcdha/plugin-sdk').TerminalTab[]>
 >;
 
 /** 入参保留了宿主必需的字段与可选字段。 */

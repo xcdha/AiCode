@@ -43,7 +43,7 @@ abstract class AgentDatabase : RoomDatabase() {
          * 数据库文件名（落在 `databases/` 下，另有 Room 默认 WAL 模式产生的 `-wal`/`-shm`）。
          *
          * 必须是 `guru_agent_db`：设备的现有数据库（179 MB / 67 会话 / 63,924 条消息）
-         * 就叫这个名字，改回上游的 `aicode_agent_db` 会让 App 新建空库并把老数据全落在原地看不见。
+         * 就叫这个名字，改回上游的 `guru_agent_db` 会让 App 新建空库并把老数据全落在原地看不见。
          */
         const val DATABASE_NAME = "guru_agent_db"
     }

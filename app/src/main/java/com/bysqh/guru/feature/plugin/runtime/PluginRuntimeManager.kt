@@ -390,8 +390,8 @@ class PluginRuntimeManager @Inject constructor(
             put("AICODE_DATA_DIR", dataDir)
             put("AICODE_WORKSPACE", wsRoot)
             // 插件配置根目录：容器内 /root/.guru（绑定到宿主 files/guru），远程是服务器 ~/.guru。
-            // 插件默认会写 ~/.aicode，不显式给出会写进另一个目录，宿主读不到。
-            put("AICODE_HOME", homeResolver.aicodeRoot())
+            // 插件默认会写 ~/.guru，不显式给出会写进另一个目录，宿主读不到。
+            put("AICODE_HOME", homeResolver.guruRoot())
             if (ipc != null) {
                 put("AICODE_IPC_SOCKET", ipc.containerSockPath)
                 put("AICODE_IPC_TOKEN", ipc.token)
@@ -484,11 +484,11 @@ class PluginRuntimeManager @Inject constructor(
             executionModeHolder.currentBackend().capabilities.isRemoteEnvironment
         )
 
-    /** 宿主文件路径映射到容器内路径：插件目录由 `.aicode` 绑定挂载到 `/root/.aicode`。 */
+    /** 宿主文件路径映射到容器内路径：插件目录由 `.guru` 绑定挂载到 `/root/.guru`。 */
     private fun containerDir(file: File): String = installer.containerPathFor(file)
 
     internal suspend fun dataDirectory(pluginId: String): String = withContext(Dispatchers.IO) {
-        val directory = File(installer.aicodeDir, "plugins/data/$pluginId")
+        val directory = File(installer.guruDir, "plugins/data/$pluginId")
         if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) {
             throw PluginProcessException("STORAGE_FAILED", "cannot create plugin data directory")
         }
@@ -524,7 +524,7 @@ class PluginRuntimeManager @Inject constructor(
     }
 
     internal fun createIpcConfig(pluginId: String): IpcConfig? {
-        val ipcDir = File(installer.aicodeDir, IPC_DIR).apply { mkdirs() }
+        val ipcDir = File(installer.guruDir, IPC_DIR).apply { mkdirs() }
         val sockNameBytes = ByteArray(4).also { ipcRandom.nextBytes(it) }
         val sockName = sockNameBytes.joinToString("") { "%02x".format(it) } + ".sock"
         val hostSockFile = File(ipcDir, sockName)

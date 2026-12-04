@@ -122,12 +122,15 @@
     }
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', reportPageBackground);
-  } else {
-    reportPageBackground();
+  // WebView 以外的运行环境（Node 单测、SSR）没有 document/window，跳过自动上报。
+  if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', reportPageBackground);
+    } else {
+      reportPageBackground();
+    }
+    window.addEventListener('load', reportPageBackground);
   }
-  window.addEventListener('load', reportPageBackground);
 
   window.aicode = {
     context: function () {
@@ -656,4 +659,7 @@
     // 插件改了自己的背景色可主动调这个；不调也不会错，只是可能短时色差。
     reportPageBackground: reportPageBackground
   };
+
+  // 兼容名：已有插件写的是 window.aicode.xxx，保持指向同一对象；新插件请用 window.guru。
+  window.guru = window.aicode;
 })();

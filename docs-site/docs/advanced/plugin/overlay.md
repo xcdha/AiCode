@@ -204,7 +204,7 @@ App 前后台状态以 `ProcessLifecycleOwner` 为准。插件也可轮询 `aico
 插件可以在 `app.started` Hook 中读取自身设置，再调用 `host.overlay.create`。清单中的 Hook 与常驻配置见[常驻与自启动](/advanced/plugin/tools-runtime#常驻与自启动)，对应 handler 例如：
 
 ```ts
-import { definePlugin, hostCall } from '@jieapi/plugin-sdk';
+import { definePlugin, hostCall } from '@xcdha/plugin-sdk';
 
 definePlugin({
   handlers: {

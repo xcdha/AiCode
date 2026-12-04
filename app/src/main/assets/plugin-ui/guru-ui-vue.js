@@ -5,9 +5,9 @@
  * 与设置页 Compose 组件同一套尺寸和排版。用法：
  *
  *   <script src="/__aicode/vue.global.prod.js"></script>
- *   <script src="/__aicode/aicode-ui-vue.js"></script>
+ *   <script src="/__aicode/guru-ui-vue.js"></script>
  *   const app = Vue.createApp({...});
- *   app.use(AicodeUI);
+ *   app.use(GuruUI);   // 兼容名 AicodeUI 仍然可用
  *   app.mount('#app');
  */
 (function () {
@@ -15,7 +15,7 @@
 
   var Vue = window.Vue;
   if (!Vue) {
-    console.error('AicodeUI: vue.global.prod.js must be loaded first');
+    console.error('GuruUI: vue.global.prod.js must be loaded first');
     return;
   }
 
@@ -1348,7 +1348,7 @@
     AicodeDialog: AicodeDialog
   };
 
-  window.AicodeUI = {
+  window.GuruUI = {
     install: function (app) {
       Object.keys(components).forEach(function (name) {
         app.component(name, components[name]);
@@ -1358,4 +1358,7 @@
     icons: ICONS,
     components: components
   };
+
+  // 兼容名：老页面写的是 window.AicodeUI，保持指向同一对象。
+  window.AicodeUI = window.GuruUI;
 })();

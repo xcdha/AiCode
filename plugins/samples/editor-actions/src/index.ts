@@ -3,7 +3,7 @@ import {
   type PluginArgs,
   type PluginHandler,
   type UiActionResult
-} from '@jieapi/plugin-sdk';
+} from '@xcdha/plugin-sdk';
 
 interface SelectionArgs extends PluginArgs {
   selection?: unknown;

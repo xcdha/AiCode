@@ -96,17 +96,17 @@ jobs:
           done
           [ "$missing" -eq 0 ] || exit 1
 
-          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n\t ' | base64 -d > app/aicode.jks
-          echo "keystore restored ($(stat -c%s app/aicode.jks) bytes)"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n\t ' | base64 -d > app/guru.jks
+          echo "keystore restored ($(stat -c%s app/guru.jks) bytes)"
 
           cat > app/keystore.properties <<EOF
-          storeFile=aicode.jks
+          storeFile=guru.jks
           storePassword=$KEYSTORE_PASSWORD
           keyAlias=$KEY_ALIAS
           keyPassword=$KEY_PASSWORD
           EOF
 
-          if ! keytool -list -keystore app/aicode.jks -storepass "$KEYSTORE_PASSWORD" > /tmp/ks.txt 2>/tmp/ks.err; then
+          if ! keytool -list -keystore app/guru.jks -storepass "$KEYSTORE_PASSWORD" > /tmp/ks.txt 2>/tmp/ks.err; then
             echo "::error::keystore 打不开：$(cat /tmp/ks.err)"
             exit 1
           fi

@@ -13,7 +13,7 @@ html {
 }
 
 /* ── 页面与顶栏 ── */
-.aicode-page {
+.aicode-page, .guru-page {
   display: flex;
   flex-direction: column;
   min-height: 100%;
@@ -21,7 +21,7 @@ html {
   color: var(--aicode-on-surface);
 }
 
-.aicode-page-header {
+.aicode-page-header, .guru-page-header {
   position: sticky;
   top: 0;
   z-index: 10;
@@ -33,7 +33,7 @@ html {
   background: var(--aicode-page-bg);
 }
 
-.aicode-page-title {
+.aicode-page-title, .guru-page-title {
   flex: 1;
   min-width: 0;
   margin: 0;
@@ -45,7 +45,7 @@ html {
   white-space: nowrap;
 }
 
-.aicode-icon-button {
+.aicode-icon-button, .guru-icon-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -62,22 +62,22 @@ html {
   cursor: pointer;
 }
 
-.aicode-icon-button:active {
+.aicode-icon-button:active, .guru-icon-button:active {
   background: var(--aicode-surface-variant);
 }
 
-.aicode-icon-button svg {
+.aicode-icon-button, .guru-icon-button svg {
   width: 22px;
   height: 22px;
 }
 
 /* ── 分组与卡片 ── */
-.aicode-group {
+.aicode-group, .guru-group {
   display: flex;
   flex-direction: column;
 }
 
-.aicode-group-header {
+.aicode-group-header, .guru-group-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -94,11 +94,11 @@ html {
   cursor: default;
 }
 
-.aicode-group-header[data-collapsible="true"] {
+.aicode-group-header[data-collapsible="true"], .guru-group-header[data-collapsible="true"] {
   cursor: pointer;
 }
 
-.aicode-group-header .aicode-chevron {
+.aicode-group-header, .guru-group-header .aicode-chevron, .guru-chevron {
   width: 16px;
   height: 16px;
   flex: none;
@@ -107,18 +107,18 @@ html {
   transition: transform 0.15s ease;
 }
 
-.aicode-group-header:active,
-.aicode-segment:active,
-.aicode-button:active,
-.aicode-text-button:active {
+.aicode-group-header:active, .guru-group-header:active, 
+.aicode-segment:active, .guru-segment:active, 
+.aicode-button:active, .guru-button:active, 
+.aicode-text-button:active, .guru-text-button:active {
   filter: brightness(0.96);
 }
 
-.aicode-group-header[data-expanded="false"] .aicode-chevron {
+.aicode-group-header[data-expanded="false"], .guru-group-header[data-expanded="false"] .aicode-chevron, .guru-chevron {
   transform: rotate(0deg);
 }
 
-.aicode-card {
+.aicode-card, .guru-card {
   overflow: hidden;
   background: var(--aicode-card-surface);
   border: none;
@@ -126,7 +126,7 @@ html {
 }
 
 /* ── 列表行 ── */
-.aicode-row {
+.aicode-row, .guru-row {
   display: flex;
   align-items: center;
   width: 100%;
@@ -139,11 +139,11 @@ html {
   cursor: pointer;
 }
 
-.aicode-row:active {
+.aicode-row:active, .guru-row:active {
   background: var(--aicode-surface-variant);
 }
 
-.aicode-row-icon {
+.aicode-row-icon, .guru-row-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -154,19 +154,19 @@ html {
   color: var(--aicode-on-surface);
 }
 
-.aicode-row-icon svg {
+.aicode-row-icon, .guru-row-icon svg {
   width: 16px;
   height: 16px;
 }
 
-.aicode-row-main {
+.aicode-row-main, .guru-row-main {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
 
-.aicode-row-title {
+.aicode-row-title, .guru-row-title {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -180,13 +180,13 @@ html {
   text-overflow: ellipsis;
 }
 
-.aicode-row-title-text {
+.aicode-row-title-text, .guru-row-title-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.aicode-row-subtitle {
+.aicode-row-subtitle, .guru-row-subtitle {
   overflow: hidden;
   color: var(--aicode-on-surface-variant);
   font-size: calc(14px * var(--aicode-font-scale));
@@ -195,7 +195,7 @@ html {
   text-overflow: ellipsis;
 }
 
-.aicode-row-chevron {
+.aicode-row-chevron, .guru-row-chevron {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -206,23 +206,23 @@ html {
   color: var(--aicode-subtle-text);
 }
 
-.aicode-row-chevron svg {
+.aicode-row-chevron, .guru-row-chevron svg {
   width: 18px;
   height: 18px;
 }
 
-.aicode-divider {
+.aicode-divider, .guru-divider {
   height: 0.5px;
   margin: 0 16px;
   background: var(--aicode-subtle-border);
 }
 
-.aicode-divider-flat {
+.aicode-divider-flat, .guru-divider-flat {
   margin: 0 16px;
 }
 
 /* ── 徽章 ── */
-.aicode-badge {
+.aicode-badge, .guru-badge {
   display: inline-flex;
   align-items: center;
   flex: none;
@@ -237,18 +237,18 @@ html {
   white-space: nowrap;
 }
 
-.aicode-badge-plugin {
+.aicode-badge-plugin, .guru-badge-plugin {
   background: var(--aicode-primary-soft);
   color: var(--aicode-primary);
 }
 
-.aicode-badge-enabled {
+.aicode-badge-enabled, .guru-badge-enabled {
   background: var(--aicode-tertiary-soft);
   color: var(--aicode-tertiary);
 }
 
 /* ── 信息行与文本 ── */
-.aicode-info-row {
+.aicode-info-row, .guru-info-row {
   display: flex;
   justify-content: space-between;
   gap: var(--aicode-space-md);
@@ -256,16 +256,16 @@ html {
   font-size: calc(14px * var(--aicode-font-scale));
 }
 
-.aicode-info-row > span:first-child {
+.aicode-info-row, .guru-info-row > span:first-child {
   color: var(--aicode-on-surface-variant);
 }
 
-.aicode-info-row > span:last-child {
+.aicode-info-row, .guru-info-row > span:last-child {
   text-align: right;
   word-break: break-all;
 }
 
-.aicode-text {
+.aicode-text, .guru-text {
   margin: 0;
   padding: 12px 16px;
   font-size: calc(14px * var(--aicode-font-scale));
@@ -275,7 +275,7 @@ html {
 }
 
 /* ── Markdown ── */
-.aicode-markdown {
+.aicode-markdown, .guru-markdown {
   padding: 12px 16px;
   font-size: calc(14px * var(--aicode-font-scale));
   line-height: 1.6;
@@ -283,7 +283,7 @@ html {
 }
 
 /* GitHub Markdown 样式动态加载为 .markdown-body；覆盖底色与排版，保持插件卡片观感。 */
-.aicode-markdown.markdown-body {
+.aicode-markdown.markdown-body, .guru-markdown.markdown-body {
   padding: 12px 16px;
   background: transparent;
   color: var(--aicode-on-surface);
@@ -292,55 +292,55 @@ html {
   line-height: 1.6;
 }
 
-.aicode-markdown.markdown-body pre {
+.aicode-markdown.markdown-body, .guru-markdown.markdown-body pre {
   padding: 10px;
   background: var(--aicode-surface-variant);
   border-radius: 8px;
 }
 
-.aicode-markdown.markdown-body code {
+.aicode-markdown.markdown-body, .guru-markdown.markdown-body code {
   background: var(--aicode-surface-variant);
   color: inherit;
   font-family: var(--aicode-font-mono);
 }
 
-.aicode-markdown.markdown-body pre code,
-.aicode-markdown.markdown-body pre code.hljs {
+.aicode-markdown.markdown-body, .guru-markdown.markdown-body pre code, 
+.aicode-markdown.markdown-body, .guru-markdown.markdown-body pre code.hljs {
   padding: 0;
   background: transparent;
   font-size: calc(13px * var(--aicode-font-scale));
 }
 
-.aicode-markdown h1,
-.aicode-markdown h2,
-.aicode-markdown h3,
-.aicode-markdown h4 {
+.aicode-markdown, .guru-markdown h1, 
+.aicode-markdown, .guru-markdown h2, 
+.aicode-markdown, .guru-markdown h3, 
+.aicode-markdown, .guru-markdown h4 {
   margin: 14px 0 6px;
   font-size: calc(16px * var(--aicode-font-scale));
   line-height: 1.4;
 }
 
-.aicode-markdown h1:first-child,
-.aicode-markdown h2:first-child,
-.aicode-markdown h3:first-child {
+.aicode-markdown, .guru-markdown h1:first-child, 
+.aicode-markdown, .guru-markdown h2:first-child, 
+.aicode-markdown, .guru-markdown h3:first-child {
   margin-top: 0;
 }
 
-.aicode-markdown p {
+.aicode-markdown, .guru-markdown p {
   margin: 6px 0;
 }
 
-.aicode-markdown ul,
-.aicode-markdown ol {
+.aicode-markdown, .guru-markdown ul, 
+.aicode-markdown, .guru-markdown ol {
   margin: 6px 0;
   padding-left: 20px;
 }
 
-.aicode-markdown li {
+.aicode-markdown, .guru-markdown li {
   margin: 2px 0;
 }
 
-.aicode-markdown pre {
+.aicode-markdown, .guru-markdown pre {
   margin: 8px 0;
   padding: 10px;
   overflow: auto;
@@ -348,7 +348,7 @@ html {
   border-radius: 8px;
 }
 
-.aicode-markdown code {
+.aicode-markdown, .guru-markdown code {
   padding: 1px 4px;
   border-radius: 4px;
   background: var(--aicode-surface-variant);
@@ -356,13 +356,13 @@ html {
   font-size: calc(13px * var(--aicode-font-scale));
 }
 
-.aicode-markdown pre code {
+.aicode-markdown, .guru-markdown pre code {
   padding: 0;
   background: transparent;
 }
 
 /* ── 空态 ── */
-.aicode-empty {
+.aicode-empty, .guru-empty {
   padding: 12px 16px;
   color: var(--aicode-on-surface-variant);
   font-size: calc(14px * var(--aicode-font-scale));
@@ -371,7 +371,7 @@ html {
 }
 
 /* ── 表单 ── */
-.aicode-field {
+.aicode-field, .guru-field {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -380,20 +380,20 @@ html {
   font-size: calc(13px * var(--aicode-font-scale));
 }
 
-.aicode-input,
-.aicode-select,
-.aicode-textarea {
+.aicode-input, .guru-input, 
+.aicode-select, .guru-select, 
+.aicode-textarea, .guru-textarea {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  min-height: max(56px, calc(32px + 24px * var(--aicode-font-scale)));
+min-height: max(56px, calc(32px + 24px * var(--aicode-font-scale)));
   margin: 0;
   padding: 16px;
   border: none;
   border-radius: var(--aicode-radius-md-large);
   outline: none;
   box-shadow: inset 0 0 0 1px var(--aicode-text-field-border);
-  background: var(--aicode-text-field-bg, var(--aicode-card-surface));
+background: var(--aicode-text-field-bg, var(--aicode-card-surface));
   color: var(--aicode-on-surface);
   caret-color: var(--aicode-primary);
   font: inherit;
@@ -402,14 +402,14 @@ html {
   letter-spacing: calc(0.25px * var(--aicode-font-scale));
 }
 
-.aicode-input,
-.aicode-textarea {
+.aicode-input, .guru-input, 
+.aicode-textarea, .guru-textarea {
   -webkit-appearance: none;
   appearance: none;
 }
 
-.aicode-input::placeholder,
-.aicode-textarea::placeholder {
+.aicode-input::placeholder, .guru-input::placeholder, 
+.aicode-textarea::placeholder, .guru-textarea::placeholder {
   color: var(--aicode-on-surface-variant);
   font-size: calc(16px * var(--aicode-font-scale));
   line-height: calc(24px * var(--aicode-font-scale));
@@ -417,45 +417,45 @@ html {
   opacity: 1;
 }
 
-.aicode-input:focus,
-.aicode-select:focus,
-.aicode-textarea:focus {
+.aicode-input:focus, .guru-input:focus, 
+.aicode-select:focus, .guru-select:focus, 
+.aicode-textarea:focus, .guru-textarea:focus {
   box-shadow: inset 0 0 0 2px var(--aicode-primary);
   background: var(--aicode-text-field-focused-bg);
 }
 
-.aicode-input:disabled,
-.aicode-select:disabled,
-.aicode-textarea:disabled {
+.aicode-input:disabled, .guru-input:disabled, 
+.aicode-select:disabled, .guru-select:disabled, 
+.aicode-textarea:disabled, .guru-textarea:disabled {
   box-shadow: inset 0 0 0 1px var(--aicode-text-field-disabled-border);
-  background: var(--aicode-text-field-bg, var(--aicode-card-surface));
+background: var(--aicode-text-field-bg, var(--aicode-card-surface));
   color: var(--aicode-text-field-disabled-text);
   -webkit-text-fill-color: var(--aicode-text-field-disabled-text);
   opacity: 1;
 }
 
-.aicode-input:disabled::placeholder,
-.aicode-textarea:disabled::placeholder {
+.aicode-input:disabled::placeholder, .guru-input:disabled::placeholder, 
+.aicode-textarea:disabled::placeholder, .guru-textarea:disabled::placeholder {
   color: var(--aicode-text-field-disabled-text);
 }
 
-.aicode-textarea {
+.aicode-textarea, .guru-textarea {
   display: block;
   min-height: 180px;
   resize: vertical;
 }
 
-.aicode-password-field {
+.aicode-password-field, .guru-password-field {
   position: relative;
   min-width: 0;
 }
 
-.aicode-password-field > .aicode-input {
+.aicode-password-field, .guru-password-field > .aicode-input, .guru-input {
   display: block;
   padding-right: 52px;
 }
 
-.aicode-password-toggle {
+.aicode-password-toggle, .guru-password-toggle {
   position: absolute;
   top: 50%;
   right: 4px;
@@ -473,27 +473,27 @@ html {
   cursor: pointer;
 }
 
-.aicode-password-toggle svg {
+.aicode-password-toggle, .guru-password-toggle svg {
   width: 20px;
   height: 20px;
 }
 
-.aicode-password-toggle:active:not(:disabled) {
+.aicode-password-toggle:active:not(:disabled), .guru-password-toggle:active:not(:disabled) {
   background: var(--aicode-surface-variant);
 }
 
-.aicode-password-toggle:focus-visible {
+.aicode-password-toggle:focus-visible, .guru-password-toggle:focus-visible {
   outline: 2px solid var(--aicode-primary);
   outline-offset: -4px;
 }
 
-.aicode-password-toggle:disabled {
+.aicode-password-toggle:disabled, .guru-password-toggle:disabled {
   color: var(--aicode-text-field-disabled-text);
   cursor: default;
 }
 
 /* ── 按钮 ── */
-.aicode-button {
+.aicode-button, .guru-button {
   min-height: 44px;
   padding: 0 16px;
   border: 1px solid var(--aicode-subtle-border);
@@ -505,42 +505,42 @@ html {
   cursor: pointer;
 }
 
-.aicode-button:disabled {
+.aicode-button:disabled, .guru-button:disabled {
   opacity: 0.5;
 }
 
-.aicode-button-primary {
+.aicode-button-primary, .guru-button-primary {
   border-color: transparent;
   background: var(--aicode-primary);
   color: var(--aicode-on-primary);
 }
 
-.aicode-button-danger {
+.aicode-button-danger, .guru-button-danger {
   border-color: transparent;
   background: transparent;
   color: var(--aicode-error);
 }
 
-.aicode-button-compact {
+.aicode-button-compact, .guru-button-compact {
   min-height: 36px;
   padding: 0 12px;
   font-size: calc(13px * var(--aicode-font-scale));
 }
 
-.aicode-actions {
+.aicode-actions, .guru-actions {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-.aicode-error {
+.aicode-error, .guru-error {
   margin: 0;
   color: var(--aicode-error);
   font-size: calc(13px * var(--aicode-font-scale));
 }
 
 /* ── 顶栏文字按钮（如「保存」） ── */
-.aicode-text-button {
+.aicode-text-button, .guru-text-button {
   min-height: 48px;
   padding: 0 12px;
   border: none;
@@ -552,21 +552,21 @@ html {
   cursor: pointer;
 }
 
-.aicode-text-button:disabled {
+.aicode-text-button:disabled, .guru-text-button:disabled {
   opacity: 0.5;
 }
 
 /* ── 浮动标签输入框（对齐 AppTextField） ── */
-.aicode-outlined-field {
+.aicode-outlined-field, .guru-outlined-field {
   position: relative;
   margin: 8px 16px 12px;
 }
 
-.aicode-text-field[data-label="true"] {
+.aicode-text-field[data-label="true"], .guru-text-field[data-label="true"] {
   padding-top: calc(8px * var(--aicode-font-scale));
 }
 
-.aicode-field-label {
+.aicode-field-label, .guru-field-label {
   position: absolute;
   top: calc(50% + 4px * var(--aicode-font-scale));
   left: 16px;
@@ -581,31 +581,31 @@ html {
   text-overflow: ellipsis;
   transform: translateY(-50%);
   transform-origin: left center;
-  transition: top 0.15s ease, font-size 0.15s ease, line-height 0.15s ease, color 0.15s ease;
+transition: top 0.15s ease, font-size 0.15s ease, line-height 0.15s ease, color 0.15s ease;
   cursor: text;
 }
 
-.aicode-text-field[data-multiline="true"] > .aicode-field-label {
+.aicode-text-field[data-multiline="true"], .guru-text-field[data-multiline="true"] > .aicode-field-label, .guru-field-label {
   top: calc(16px + 20px * var(--aicode-font-scale));
 }
 
-.aicode-text-field[data-password="true"] > .aicode-field-label {
+.aicode-text-field[data-password="true"], .guru-text-field[data-password="true"] > .aicode-field-label, .guru-field-label {
   max-width: calc(100% - 68px);
 }
 
-.aicode-text-field[data-filled="true"] > .aicode-field-label,
-.aicode-text-field:focus-within > .aicode-field-label {
+.aicode-text-field[data-filled="true"], .guru-text-field[data-filled="true"] > .aicode-field-label, .guru-field-label, 
+.aicode-text-field:focus-within, .guru-text-field:focus-within > .aicode-field-label, .guru-field-label {
   top: calc(8px * var(--aicode-font-scale));
   font-size: calc(12px * var(--aicode-font-scale));
   line-height: calc(16px * var(--aicode-font-scale));
   letter-spacing: calc(0.4px * var(--aicode-font-scale));
 }
 
-.aicode-text-field:focus-within > .aicode-field-label {
+.aicode-text-field:focus-within, .guru-text-field:focus-within > .aicode-field-label, .guru-field-label {
   color: var(--aicode-primary);
 }
 
-.aicode-field-outline {
+.aicode-field-outline, .guru-field-outline {
   position: absolute;
   top: calc(8px * var(--aicode-font-scale));
   right: 0;
@@ -619,11 +619,11 @@ html {
   pointer-events: none;
 }
 
-.aicode-text-field[data-label="false"] > .aicode-field-outline {
+.aicode-text-field[data-label="false"], .guru-text-field[data-label="false"] > .aicode-field-outline, .guru-field-outline {
   top: 0;
 }
 
-.aicode-field-outline > legend {
+.aicode-field-outline, .guru-field-outline > legend {
   width: 0;
   max-width: calc(100% - 8px);
   height: 0;
@@ -636,65 +636,65 @@ html {
   visibility: hidden;
 }
 
-.aicode-field-outline > legend > span {
+.aicode-field-outline, .guru-field-outline > legend > span {
   padding: 0 4px;
 }
 
-.aicode-text-field[data-filled="true"] > .aicode-field-outline > legend,
-.aicode-text-field:focus-within > .aicode-field-outline > legend {
+.aicode-text-field[data-filled="true"], .guru-text-field[data-filled="true"] > .aicode-field-outline, .guru-field-outline > legend, 
+.aicode-text-field:focus-within, .guru-text-field:focus-within > .aicode-field-outline, .guru-field-outline > legend {
   width: auto;
 }
 
-.aicode-text-field:focus-within > .aicode-field-outline {
+.aicode-text-field:focus-within, .guru-text-field:focus-within > .aicode-field-outline, .guru-field-outline {
   padding: 0 11px;
   border-width: 2px;
   border-color: var(--aicode-primary);
 }
 
-.aicode-text-field .aicode-input,
-.aicode-text-field .aicode-textarea,
-.aicode-text-field .aicode-select {
+.aicode-text-field, .guru-text-field .aicode-input, .guru-input, 
+.aicode-text-field, .guru-text-field .aicode-textarea, .guru-textarea, 
+.aicode-text-field, .guru-text-field .aicode-select, .guru-select {
   box-shadow: none;
 }
 
-.aicode-text-field[data-label="true"][data-filled="false"]:not(:focus-within) .aicode-input::placeholder,
-.aicode-text-field[data-label="true"][data-filled="false"]:not(:focus-within) .aicode-textarea::placeholder {
+.aicode-text-field[data-label="true"][data-filled="false"]:not(:focus-within), .guru-text-field[data-label="true"][data-filled="false"]:not(:focus-within) .aicode-input::placeholder, .guru-input::placeholder, 
+.aicode-text-field[data-label="true"][data-filled="false"]:not(:focus-within), .guru-text-field[data-label="true"][data-filled="false"]:not(:focus-within) .aicode-textarea::placeholder, .guru-textarea::placeholder {
   color: transparent;
   -webkit-text-fill-color: transparent;
 }
 
-.aicode-text-field[data-disabled="true"] > .aicode-field-label {
+.aicode-text-field[data-disabled="true"], .guru-text-field[data-disabled="true"] > .aicode-field-label, .guru-field-label {
   color: var(--aicode-text-field-disabled-text);
   cursor: default;
 }
 
-.aicode-text-field[data-disabled="true"] > .aicode-field-outline {
+.aicode-text-field[data-disabled="true"], .guru-text-field[data-disabled="true"] > .aicode-field-outline, .guru-field-outline {
   border-color: var(--aicode-text-field-disabled-border);
 }
 
-.aicode-outlined-field-body {
+.aicode-outlined-field-body, .guru-outlined-field-body {
   margin: 16px;
 }
 
-.aicode-outlined-field-body .aicode-textarea {
+.aicode-outlined-field-body, .guru-outlined-field-body .aicode-textarea, .guru-textarea {
   min-height: 220px;
 }
 
 /* ── 作用域分段按钮 ── */
-.aicode-scope-row {
+.aicode-scope-row, .guru-scope-row {
   display: flex;
   align-items: center;
   gap: var(--aicode-space-md);
   padding: 4px 16px 16px;
 }
 
-.aicode-scope-label {
+.aicode-scope-label, .guru-scope-label {
   flex: none;
   color: var(--aicode-on-surface-variant);
   font-size: calc(14px * var(--aicode-font-scale));
 }
 
-.aicode-segmented {
+.aicode-segmented, .guru-segmented {
   position: relative;
   display: flex;
   width: 100%;
@@ -705,18 +705,18 @@ html {
   background: var(--aicode-surface-variant);
 }
 
-.aicode-segmented-thumb {
+.aicode-segmented-thumb, .guru-segmented-thumb {
   position: absolute;
   top: 3px;
   bottom: 3px;
   left: 3px;
   border-radius: 9px;
   background: var(--aicode-card-surface);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
-  transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1);
+box-shadow: 0 1px 3px rgba(0, 0, 0.16);
+transition: transform 0.2s cubic-bezier(0.2, 0, 1);
 }
 
-.aicode-segment {
+.aicode-segment, .guru-segment {
   position: relative;
   z-index: 1;
   flex: 1;
@@ -733,21 +733,21 @@ html {
   cursor: pointer;
 }
 
-.aicode-segment[aria-pressed="true"] {
+.aicode-segment[aria-pressed="true"], .guru-segment[aria-pressed="true"] {
   color: var(--aicode-on-surface);
   font-weight: 600;
 }
 
-.aicode-segment:disabled {
+.aicode-segment:disabled, .guru-segment:disabled {
   cursor: default;
 }
 
-.aicode-segmented-disabled {
+.aicode-segmented-disabled, .guru-segmented-disabled {
   opacity: 0.55;
 }
 
 /* ── 多选 ── */
-.aicode-checkbox {
+.aicode-checkbox, .guru-checkbox {
   position: relative;
   width: 22px;
   height: 22px;
@@ -757,12 +757,12 @@ html {
   border-radius: 6px;
 }
 
-.aicode-checkbox[data-checked="true"] {
+.aicode-checkbox[data-checked="true"], .guru-checkbox[data-checked="true"] {
   border-color: var(--aicode-primary);
   background: var(--aicode-primary);
 }
 
-.aicode-checkbox[data-checked="true"]::after {
+.aicode-checkbox[data-checked="true"]::after, .guru-checkbox[data-checked="true"]::after {
   content: '';
   position: absolute;
   top: 2px;
@@ -774,7 +774,7 @@ html {
   transform: rotate(45deg);
 }
 
-.aicode-selection-bar {
+.aicode-selection-bar, .guru-selection-bar {
   position: fixed;
   right: 16px;
   bottom: 16px;
@@ -787,23 +787,23 @@ html {
   border: 1px solid var(--aicode-subtle-border);
   border-radius: 14px;
   background: var(--aicode-card-surface);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+box-shadow: 0 4px 16px rgba(0, 0, 0.12);
 }
 
-.aicode-selection-bar > span {
+.aicode-selection-bar, .guru-selection-bar > span {
   flex: 1;
   color: var(--aicode-on-surface-variant);
   font-size: calc(13px * var(--aicode-font-scale));
 }
 
 /* ── 左滑删除（尺寸与动画对齐 SwipeToDeleteRow） ── */
-.aicode-swipe-row {
+.aicode-swipe-row, .guru-swipe-row {
   position: relative;
   overflow: hidden;
   background: var(--aicode-card-surface);
 }
 
-.aicode-swipe-action {
+.aicode-swipe-action, .guru-swipe-action {
   position: absolute;
   top: 2px;
   right: 0;
@@ -826,17 +826,17 @@ html {
   transform-origin: right center;
 }
 
-.aicode-swipe-action:active {
+.aicode-swipe-action:active, .guru-swipe-action:active {
   filter: brightness(0.94);
 }
 
-.aicode-swipe-action svg {
+.aicode-swipe-action, .guru-swipe-action svg {
   width: 20px;
   height: 20px;
   flex: none;
 }
 
-.aicode-swipe-content {
+.aicode-swipe-content, .guru-swipe-content {
   position: relative;
   background: var(--aicode-card-surface);
   touch-action: pan-y;
@@ -848,12 +848,12 @@ html {
   to { opacity: 1; transform: none; }
 }
 
-.aicode-view-enter {
+.aicode-view-enter, .guru-view-enter {
   animation: aicode-view-in 0.18s ease;
 }
 
 /* ── 开关（对齐 AppSwitch 42×24） ── */
-.aicode-switch {
+.aicode-switch, .guru-switch {
   position: relative;
   width: 42px;
   height: 24px;
@@ -861,33 +861,33 @@ html {
   padding: 0;
   border: none;
   border-radius: 12px;
-  background: var(--aicode-switch-track, #e2e8f0);
+background: var(--aicode-switch-track, #e2e8f0);
   cursor: pointer;
   transition: background 0.2s ease;
 }
 
-.aicode-switch[aria-checked="true"] {
+.aicode-switch[aria-checked="true"], .guru-switch[aria-checked="true"] {
   background: var(--aicode-primary);
 }
 
-.aicode-switch:disabled {
+.aicode-switch:disabled, .guru-switch:disabled {
   opacity: 0.4;
   cursor: default;
 }
 
-.aicode-switch-thumb {
+.aicode-switch-thumb, .guru-switch-thumb {
   position: absolute;
   top: 2px;
   left: 2px;
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--aicode-switch-thumb, #ffffff);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+background: var(--aicode-switch-thumb, #ffffff);
+box-shadow: 0 1px 3px rgba(0, 0, 0.24);
   transition: left 0.2s ease;
 }
 
-.aicode-switch[aria-checked="true"] .aicode-switch-thumb {
+.aicode-switch[aria-checked="true"], .guru-switch[aria-checked="true"] .aicode-switch-thumb, .guru-switch-thumb {
   left: 20px;
 }
 
@@ -897,14 +897,14 @@ html {
 }
 
 @keyframes aicode-sheet-in {
-  from { transform: translate3d(0, 100%, 0); }
+from { transform: translate3d(0, 100%, 0); }
 }
 
 @keyframes aicode-dialog-in {
   from { opacity: 0; transform: scale(0.96); }
 }
 
-.aicode-sheet-mask {
+.aicode-sheet-mask, .guru-sheet-mask {
   position: fixed;
   inset: 0;
   z-index: 100;
@@ -913,16 +913,16 @@ html {
   justify-content: flex-end;
 }
 
-.aicode-sheet-scrim {
+.aicode-sheet-scrim, .guru-sheet-scrim {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.32);
+background: rgba(0, 0, 0.32);
   animation: aicode-sheet-mask-in 0.2s ease;
   transition: opacity 0.2s ease;
   pointer-events: none;
 }
 
-.aicode-sheet {
+.aicode-sheet, .guru-sheet {
   position: relative;
   z-index: 1;
   display: flex;
@@ -934,16 +934,16 @@ html {
   background: var(--aicode-surface);
   color: var(--aicode-on-surface);
   padding-bottom: env(safe-area-inset-bottom);
-  animation: aicode-sheet-in 0.25s cubic-bezier(0.2, 0, 0, 1);
-  transition: transform 0.22s cubic-bezier(0.2, 0, 0, 1);
+animation: aicode-sheet-in 0.25s cubic-bezier(0.2, 0, 1);
+transition: transform 0.22s cubic-bezier(0.2, 0, 1);
   will-change: transform;
 }
 
-.aicode-sheet-dragging {
+.aicode-sheet-dragging, .guru-sheet-dragging {
   transition: none;
 }
 
-.aicode-sheet-grabber {
+.aicode-sheet-grabber, .guru-sheet-grabber {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -957,11 +957,11 @@ html {
   -webkit-user-select: none;
 }
 
-.aicode-sheet-grabber:active {
+.aicode-sheet-grabber:active, .guru-sheet-grabber:active {
   cursor: grabbing;
 }
 
-.aicode-sheet-handle {
+.aicode-sheet-handle, .guru-sheet-handle {
   width: 32px;
   height: 4px;
   flex: none;
@@ -971,7 +971,7 @@ html {
   opacity: 0.4;
 }
 
-.aicode-sheet-header {
+.aicode-sheet-header, .guru-sheet-header {
   display: flex;
   align-items: center;
   gap: var(--aicode-space-md);
@@ -982,7 +982,7 @@ html {
   -webkit-user-select: none;
 }
 
-.aicode-sheet-title {
+.aicode-sheet-title, .guru-sheet-title {
   flex: 1;
   min-width: 0;
   margin: 0;
@@ -991,20 +991,20 @@ html {
   font-weight: 600;
 }
 
-.aicode-sheet-body {
+.aicode-sheet-body, .guru-sheet-body {
   padding: 0 16px 24px;
   overflow: auto;
   overscroll-behavior: contain;
 }
 
 @media (min-width: 600px) {
-  .aicode-sheet-mask {
+.aicode-sheet-mask, .guru-sheet-mask {
     align-items: center;
     justify-content: center;
     padding: 24px 16px;
   }
 
-  .aicode-sheet {
+.aicode-sheet, .guru-sheet {
     width: 100%;
     max-width: 560px;
     max-height: 85%;
@@ -1013,17 +1013,17 @@ html {
     animation-name: aicode-dialog-in;
   }
 
-  .aicode-sheet-grabber {
+.aicode-sheet-grabber, .guru-sheet-grabber {
     display: none;
   }
 
-  .aicode-sheet-header {
+.aicode-sheet-header, .guru-sheet-header {
     touch-action: auto;
   }
 }
 
 /* ── 对话框（对齐 AlertDialog） ── */
-.aicode-dialog-mask {
+.aicode-dialog-mask, .guru-dialog-mask {
   position: fixed;
   inset: 0;
   z-index: 110;
@@ -1032,16 +1032,16 @@ html {
   align-items: center;
   justify-content: center;
   padding: 24px 32px;
-  background: rgba(0, 0, 0, 0.32);
+background: rgba(0, 0, 0.32);
 }
 
-.aicode-dialog {
+.aicode-dialog, .guru-dialog {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   width: max-content;
-  min-width: min(280px, 100%);
-  max-width: min(560px, 100%);
+min-width: min(280px, 100%);
+max-width: min(560px, 100%);
   max-height: 100%;
   overflow: hidden;
   padding: 24px;
@@ -1053,7 +1053,7 @@ html {
   animation: aicode-dialog-in 0.15s ease;
 }
 
-.aicode-dialog-title {
+.aicode-dialog-title, .guru-dialog-title {
   flex: none;
   margin: 0 0 16px;
   overflow-wrap: anywhere;
@@ -1063,7 +1063,7 @@ html {
   letter-spacing: 0;
 }
 
-.aicode-dialog-body {
+.aicode-dialog-body, .guru-dialog-body {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1073,7 +1073,7 @@ html {
   overscroll-behavior: contain;
 }
 
-.aicode-dialog-message {
+.aicode-dialog-message, .guru-dialog-message {
   margin: 0;
   color: var(--aicode-on-surface-variant);
   font-size: calc(14px * var(--aicode-font-scale));
@@ -1083,22 +1083,22 @@ html {
   overflow-wrap: anywhere;
 }
 
-.aicode-dialog-form {
+.aicode-dialog-form, .guru-dialog-form {
   width: 100%;
   --aicode-text-field-bg: transparent;
   --aicode-text-field-focused-bg: transparent;
 }
 
-.aicode-dialog-form .aicode-outlined-field {
+.aicode-dialog-form, .guru-dialog-form .aicode-outlined-field, .guru-outlined-field {
   flex: none;
   margin: 0;
 }
 
-.aicode-dialog-form .aicode-field {
+.aicode-dialog-form, .guru-dialog-form .aicode-field, .guru-field {
   padding: 0;
 }
 
-.aicode-dialog-actions {
+.aicode-dialog-actions, .guru-dialog-actions {
   display: flex;
   flex: none;
   flex-wrap: wrap-reverse;
@@ -1106,7 +1106,7 @@ html {
   gap: 12px 8px;
 }
 
-.aicode-dialog-button {
+.aicode-dialog-button, .guru-dialog-button {
   box-sizing: border-box;
   min-width: 58px;
   min-height: 40px;
@@ -1124,12 +1124,12 @@ html {
   cursor: pointer;
 }
 
-.aicode-dialog-button:active:not(:disabled),
-.aicode-dialog-button:focus-visible {
+.aicode-dialog-button:active:not(:disabled), .guru-dialog-button:active:not(:disabled), 
+.aicode-dialog-button:focus-visible, .guru-dialog-button:focus-visible {
   background: var(--aicode-primary-soft);
 }
 
-.aicode-dialog-button:disabled {
+.aicode-dialog-button:disabled, .guru-dialog-button:disabled {
   color: var(--aicode-on-surface);
   opacity: 0.38;
   cursor: default;

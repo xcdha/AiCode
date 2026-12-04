@@ -19,7 +19,7 @@ const HOST_BRIDGES = [
   'app/src/main/java/com/bysqh/guru/feature/plugin/overlay/PluginOverlayBridge.kt',
   'app/src/main/java/com/bysqh/guru/feature/plugin/runtime/PluginHostApiDispatcher.kt'
 ];
-const PAGE_SDK = 'app/src/main/assets/plugin-ui/aicode.js';
+const PAGE_SDK = 'app/src/main/assets/plugin-ui/guru.js';
 
 function collectDispatchBodies(source) {
   const bodies = [];

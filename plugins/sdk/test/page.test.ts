@@ -9,8 +9,8 @@ import type {
   ModelInfo,
   OverlayInfo,
   OverlaySelfInfo
-} from '@jieapi/plugin-sdk/page';
-import '@jieapi/plugin-sdk/page/vue';
+} from '@xcdha/plugin-sdk/page';
+import '@xcdha/plugin-sdk/page/vue';
 import type { GlobalComponents } from 'vue';
 
 type Equal<A, B> =

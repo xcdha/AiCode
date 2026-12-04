@@ -58,13 +58,13 @@ class AIProviderConfigSanitizeTest {
     fun textFields_keepInnerSpacesButDropLineBreaks() {
         val sanitized = config(
             name = " My\nProvider ",
-            dashboardScriptPath = " ~/.aicode/scripts/my panel.py \n",
+            dashboardScriptPath = " ~/.guru/scripts/my panel.py \n",
             proxyUsername = " user name\n",
             proxyPassword = " pa ss\r\n"
         ).sanitized()
 
         assertEquals("MyProvider", sanitized.name)
-        assertEquals("~/.aicode/scripts/my panel.py", sanitized.dashboardScriptPath)
+        assertEquals("~/.guru/scripts/my panel.py", sanitized.dashboardScriptPath)
         assertEquals("user name", sanitized.proxyUsername)
         assertEquals("pa ss", sanitized.proxyPassword)
     }

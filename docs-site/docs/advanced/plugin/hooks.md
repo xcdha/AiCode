@@ -139,7 +139,7 @@ const handlers = {
 使用 SDK 的 `toolDelegate` 包装执行 handler：异步生成器 `yield` 进度文本，`return` 最终 JSON 数据，抛异常表示失败。需要取消的网络请求、子进程等应监听 `signal` 并终止实际工作；宿主取消等待不等于能强制终止插件的任意外部副作用。
 
 ```ts
-import { definePlugin, toolDelegate } from '@jieapi/plugin-sdk';
+import { definePlugin, toolDelegate } from '@xcdha/plugin-sdk';
 
 definePlugin({ handlers: {
   'hooks.route': (payload) => payload.toolName === 'readFile'

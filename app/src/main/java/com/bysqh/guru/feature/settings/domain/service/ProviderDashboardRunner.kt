@@ -77,11 +77,11 @@ class ProviderDashboardRunner @Inject constructor(
     }
 
     /**
-     * 获取脚本目录 `~/.aicode/scripts` 下的所有可用脚本文件名列表。经 [FileAccessProvider] 访问，
-     * 跟随当前执行环境（本地落 App 私有目录，远程落服务器 home 下的 `.aicode/scripts`）。
+     * 获取脚本目录 `~/.guru/scripts` 下的所有可用脚本文件名列表。经 [FileAccessProvider] 访问，
+     * 跟随当前执行环境（本地落 App 私有目录，远程落服务器 home 下的 `.guru/scripts`）。
      */
     fun listAvailableScripts(): List<String> {
-        val scriptsDir = "${pathHomeResolver.aicodeRoot()}/scripts"
+        val scriptsDir = "${pathHomeResolver.guruRoot()}/scripts"
         fileAccess.mkdirs(scriptsDir)
         return fileAccess.listFiles(scriptsDir)
             .filter { !it.isDirectory && !it.name.startsWith(".") }
@@ -112,7 +112,7 @@ class ProviderDashboardRunner @Inject constructor(
 
         FileLogger.i(TAG, "执行面板脚本 provider=${provider.name} targetPath=$targetPath model=${context?.model}")
         // 必须传工作区路径：proot 靠它把当前工作区 bind 到容器内 /root/workspace，
-        // 否则脚本里访问工作区文件（如 .aicode/progress.json）会落到 rootfs 的空目录。
+        // 否则脚本里访问工作区文件（如 .guru/progress.json）会落到 rootfs 的空目录。
         val result = commandEngine.runCommandSyncUnbounded(
             fullCommand,
             projectPath = workspaceRepository.currentPath(),
@@ -130,11 +130,11 @@ class ProviderDashboardRunner @Inject constructor(
 
     /** 把用户/列表给的脚本路径解析为当前执行环境下的绝对路径（home 随本地/远程而变，不写死 /root）。 */
     private fun resolveContainerScriptPath(path: String): String {
-        val root = pathHomeResolver.aicodeRoot()
+        val root = pathHomeResolver.guruRoot()
         return when {
             path.startsWith("/") -> path
             path.startsWith("~/") -> pathHomeResolver.expandHome(path)
-            path.startsWith(".aicode/scripts/") -> "$root/${path.removePrefix(".aicode/")}"
+            path.startsWith(".guru/scripts/") -> "$root/${path.removePrefix(".guru/")}"
             path.startsWith("scripts/") -> "$root/$path"
             else -> "$root/scripts/$path"
         }

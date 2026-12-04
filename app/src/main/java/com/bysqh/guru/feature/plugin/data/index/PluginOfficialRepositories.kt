@@ -4,7 +4,8 @@ import java.net.URI
 
 /** 官方插件判定只看插件源码仓库是否归属 Guru 官方 GitHub 账号/组织。 */
 object PluginOfficialRepositories {
-    val GITHUB_OWNERS = setOf("jieapi")
+    // xcdha 是当前发布账号；jieapi 保留，存量插件与索引里仍写着它。
+    val GITHUB_OWNERS = setOf("xcdha", "jieapi")
 
     fun ownerOf(repository: String): String? {
         val uri = runCatching { URI(repository) }.getOrNull() ?: return null

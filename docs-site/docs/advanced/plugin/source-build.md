@@ -38,10 +38,10 @@ my-plugin/
 
 ## 运行时与 SDK
 
-独立项目使用 npm 包 `@jieapi/plugin-sdk`，当前契约版本为 `0.2.0`，依赖范围使用 `^0.2.0`，对应清单 `engines.pluginApi: "^1.0.0"`。SDK 包版本与宿主插件 API 版本不是同一编号。在 `src/index.ts` 注册 handler：
+独立项目使用 npm 包 `@xcdha/plugin-sdk`，当前契约版本为 `0.2.0`，依赖范围使用 `^0.2.0`，对应清单 `engines.pluginApi: "^1.0.0"`。SDK 包版本与宿主插件 API 版本不是同一编号。在 `src/index.ts` 注册 handler：
 
 ```ts
-import { definePlugin } from '@jieapi/plugin-sdk';
+import { definePlugin } from '@xcdha/plugin-sdk';
 import { tools } from './handlers/tools';
 
 definePlugin({ handlers: tools });
@@ -50,7 +50,7 @@ definePlugin({ handlers: tools });
 `src/handlers/tools.ts`：
 
 ```ts
-import { hostCall, type PluginHandler } from '@jieapi/plugin-sdk';
+import { hostCall, type PluginHandler } from '@xcdha/plugin-sdk';
 
 export const tools: Record<string, PluginHandler> = {
   'tools.echo': async (args) => {
@@ -167,14 +167,14 @@ Vite 扫描 `src/pages/*.html`，每个入口须有同名 `.vue` 文件。输出
 模板的 `types/env.d.ts` 已引入：
 
 ```ts
-import '@jieapi/plugin-sdk/page';
-import '@jieapi/plugin-sdk/page/vue';
+import '@xcdha/plugin-sdk/page';
+import '@xcdha/plugin-sdk/page/vue';
 ```
 
 | 类型入口 | 提供内容 |
 | --- | --- |
-| `@jieapi/plugin-sdk/page` | `window.aicode`、全局 `aicode`、`AicodeUI`，以及桥方法、返回值和事件 payload |
-| `@jieapi/plugin-sdk/page/vue` | Vue `GlobalComponents` 中的 `aicode-*` 组件、props 与事件类型，包括 `v-model` 更新事件 |
+| `@xcdha/plugin-sdk/page` | `window.aicode`、全局 `aicode`、`AicodeUI`，以及桥方法、返回值和事件 payload |
+| `@xcdha/plugin-sdk/page/vue` | Vue `GlobalComponents` 中的 `aicode-*` 组件、props 与事件类型，包括 `v-model` 更新事件 |
 
 类型声明仅用于开发，不会进入页面产物。模板的 `npm run typecheck` 使用 `tsc` 检查 `.ts` 文件；Vue SFC 还需结合 Vue 编辑器的类型提示、页面构建和真机验证。
 

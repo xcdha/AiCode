@@ -143,7 +143,7 @@
 
 图片 `file` 也相对于 ZIP 根目录，而不是主题 JSON 所在目录。图标支持带透明通道的静态 PNG / WebP，文件上限 256 KiB，尺寸不超过 256×256；背景支持静态 PNG / JPEG / WebP，受 ZIP 单文件 4 MiB 上限约束，每边不超过 8192 像素且总像素数不超过 2400 万。无需提供额外的缩略图，宿主会生成。主题不读取外部 URL，也不执行任何脚本或页面。
 
-主题包不需要运行时 SDK，也不支持开发者侧载。TypeScript 项目可从 `@jieapi/plugin-sdk` 导入 `ThemePluginManifest` 与 `ThemePackSpec` 进行类型检查。仓库中的 `plugins/samples/theme-demo/` 是可直接打包的示例。按[纯资源主题包](/advanced/plugin/packaging#纯资源主题包)打包并导入；启用后可在外观设置中选择整套主题，或在各外观项的下拉菜单选择单项来源。
+主题包不需要运行时 SDK，也不支持开发者侧载。TypeScript 项目可从 `@xcdha/plugin-sdk` 导入 `ThemePluginManifest` 与 `ThemePackSpec` 进行类型检查。仓库中的 `plugins/samples/theme-demo/` 是可直接打包的示例。按[纯资源主题包](/advanced/plugin/packaging#纯资源主题包)打包并导入；启用后可在外观设置中选择整套主题，或在各外观项的下拉菜单选择单项来源。
 
 ### skills / agents
 

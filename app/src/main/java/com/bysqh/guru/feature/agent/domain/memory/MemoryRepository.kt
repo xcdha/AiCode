@@ -2,7 +2,7 @@ package com.bysqh.guru.feature.agent.domain.memory
 
 import com.bysqh.guru.feature.agent.domain.container.ContainerInstaller
 import com.bysqh.guru.feature.settings.data.repository.ExecutionModeHolder
-import com.bysqh.guru.feature.workspace.domain.ProjectAicodeRoot
+import com.bysqh.guru.feature.workspace.domain.ProjectGuruRoot
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -11,11 +11,11 @@ class MemoryRepository @Inject constructor(
     private val globalMemorySource: GlobalMemorySource,
     private val executionModeHolder: ExecutionModeHolder,
     private val containerInstaller: ContainerInstaller,
-    private val projectAicodeRoot: ProjectAicodeRoot
+    private val projectGuruRoot: ProjectGuruRoot
 ) {
     /** 按当前会话 projectRoot 创建项目级数据源（内部按执行模式决定存储位置）。 */
     private fun projectSource(projectRoot: String) =
-        ProjectMemorySource(projectRoot, executionModeHolder, containerInstaller, projectAicodeRoot)
+        ProjectMemorySource(projectRoot, executionModeHolder, containerInstaller, projectGuruRoot)
 
     /**
      * 只列全局记忆（设置页分组展示用）。

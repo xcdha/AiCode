@@ -247,8 +247,8 @@ class PluginsViewModel @Inject constructor(
     private var indexSourceSaveJob: Job? = null
     private var downloadMirrorSaveJob: Job? = null
 
-    /** 开发者目录固定挂在容器 `~/.aicode/plugin-dev`，每个子目录是一个插件项目。 */
-    val devRootPath: String = "~/.aicode/plugin-dev"
+    /** 开发者目录固定挂在容器 `~/.guru/plugin-dev`，每个子目录是一个插件项目。 */
+    val devRootPath: String = "~/.guru/plugin-dev"
 
     private val _devProjects = MutableStateFlow<List<PluginDevProject>>(emptyList())
     val devProjects: StateFlow<List<PluginDevProject>> = _devProjects.asStateFlow()

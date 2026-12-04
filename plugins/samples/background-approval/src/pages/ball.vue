@@ -36,7 +36,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import type { JsonValue, OverlayMessage } from '@jieapi/plugin-sdk/page';
+import type { JsonValue, OverlayMessage } from '@xcdha/plugin-sdk/page';
 
 const BALL_SIZE = 48;
 const PANEL_WIDTH = 320;

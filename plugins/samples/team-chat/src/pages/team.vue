@@ -81,7 +81,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref } from 'vue';
-import type { ModelInfo, ModelProviderInfo } from '@jieapi/plugin-sdk/page';
+import type { ModelInfo, ModelProviderInfo } from '@xcdha/plugin-sdk/page';
 
 interface Member {
   key: string;

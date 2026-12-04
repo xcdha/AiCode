@@ -2,7 +2,7 @@
  * Guru 插件页面宿主桥类型声明。
  *
  * 与宿主资源 `/__aicode/aicode.js` 对应：页面加载该脚本后，`window.aicode` 即为本文件描述的
- * 桥对象。本文件只含类型，没有运行时代码；通过 `@jieapi/plugin-sdk/page` 引入后生效。
+ * 桥对象。本文件只含类型，没有运行时代码；通过 `@xcdha/plugin-sdk/page` 引入后生效。
  *
  * 宿主请求返回 Promise；失败时 reject 一个带 `code` 与 `message` 的 Error，见
  * {@link AicodeError}。文档：/advanced/plugin/ui-pages

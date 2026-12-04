@@ -1,7 +1,7 @@
 #!/bin/sh
 # Guru 容器环境公共库：包管理器探测、包名映射、版本探测、镜像换源、场景定义与安装。
 #
-# 由容器环境脚本 provision.sh source——它的两个入口（首次进入终端的初始化菜单、`aicode` 命令
+# 由容器环境脚本 provision.sh source——它的两个入口（首次进入终端的初始化菜单、`guru` 命令
 # 打开的环境安装菜单）共用本库。逻辑集中在此，改一处两个入口同时生效。若改动了包清单/安装逻辑
 # 且需存量设备重跑初始化，另需同步 LinuxContainerEngine.PROVISION_VERSION。
 
@@ -587,7 +587,7 @@ git_config() {
     command -v git >/dev/null 2>&1 || return 0
     # 凭据注入最小化：只对工作区根目录（$HOME/workspace/）下的仓库生效——
     # credential.helper 写进 gitconfig.credential，经 includeIf 按目录条件加载，
-    # 容器内其它目录的 git 仓库不会被注入（aicode 自定义 helper 解码凭据文件命中秒过，未命中时经文件 IPC 弹窗回填）。
+    # 容器内其它目录的 git 仓库不会被注入（guru 自定义 helper 解码凭据文件命中秒过，未命中时经文件 IPC 弹窗回填）。
     # 用 $HOME 而非写死 /root：容器 home 由环境决定，保持一致（App 侧 GIT_CONFIG_GLOBAL 同指向 $HOME/.guru/.gitconfig）。
     AICODE_DIR="$HOME/.guru"
     mkdir -p "$AICODE_DIR"

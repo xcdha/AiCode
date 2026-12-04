@@ -10,7 +10,7 @@ enum class WorkspaceDiscoveryMode {
     HYBRID
 }
 
-/** 项目级 `.aicode` 配置（记忆、规则等）的存储位置。 */
+/** 项目级 `.guru` 配置（记忆、规则等）的存储位置。 */
 enum class ProjectConfigLocation {
     WORKSPACE_DIR,
     APP_PRIVATE_DIR

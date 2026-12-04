@@ -37,7 +37,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import type { AicodePageContext } from '@jieapi/plugin-sdk/page';
+import type { AicodePageContext } from '@xcdha/plugin-sdk/page';
 
 const ctx = ref<AicodePageContext | null>(null);
 const greeting = ref('你好，Guru');

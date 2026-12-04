@@ -12,7 +12,7 @@ cd my-plugin
 npm install
 ```
 
-也可以手动复制仓库的 `plugins/template/` 目录。模板使用已发布的 `@jieapi/plugin-sdk`，可独立开发。
+也可以手动复制仓库的 `plugins/template/` 目录。模板使用已发布的 `@xcdha/plugin-sdk`，可独立开发。
 
 修改项目标识：
 
