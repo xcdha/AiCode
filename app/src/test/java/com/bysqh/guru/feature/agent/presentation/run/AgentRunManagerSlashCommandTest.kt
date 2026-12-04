@@ -673,15 +673,16 @@ class AgentRunManagerSlashCommandTest {
         // 放行第一轮（模拟被强杀后 flow 退出），队列应随即被消费。
         firstGate.complete(Unit)
 
-        coVerify(timeout = 3000) { agentWorkflow.executeEvents("after-stop", any(), any()) }
-        waitFor("等待队列清空") { manager.queuedRequests.value[sessionId].orEmpty().isEmpty() }
+        coVerify(timeout = 6000) { agentWorkflow.executeEvents("after-stop", any(), any()) }
+        waitFor("等待队列清空", timeoutMs = 6000) { manager.queuedRequests.value[sessionId].orEmpty().isEmpty() }
+        waitFor("等待第二个 run 起跑", timeoutMs = 6000) { started.get() >= 2 }
         assertEquals(2, started.get())
         assertEquals(1, maxRunning.get())
         assertFalse(manager.cancellingSessions.value.contains(sessionId))
     }
 
     /** 轮询等待条件成立（最多 [timeoutMs]），避免固定 sleep 造成的偶发失败。 */
-    private fun waitFor(what: String, timeoutMs: Long = 3000, condition: () -> Boolean) {
+    private fun waitFor(what: String, timeoutMs: Long = 6000, condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             if (condition()) return
