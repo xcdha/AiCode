@@ -193,7 +193,7 @@ class ThemePackRepository @Inject constructor(@param:ApplicationContext private 
         // （那时背景压在上层，值必须很小才看得清文字）。这里一次性按比例折算到新量程，
         // 折算完写回标记，之后用户手动调的值原样保留。
         val rawAlpha = prefs[BACKGROUND_ALPHA_KEY] ?: BackgroundSettingsRepository.DEFAULT_ALPHA
-        val personalAlpha = if (prefs[BACKGROUND_ALPHA_RESCAPED_KEY] == true) {
+        val personalAlpha = if (prefs[BACKGROUND_ALPHA_RESCALED_KEY] == true) {
             rawAlpha
         } else {
             (rawAlpha / LEGACY_MAX_ALPHA).coerceIn(0f, 1f)
