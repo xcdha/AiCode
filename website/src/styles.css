@@ -1,5 +1,5 @@
 /* ==========================================================================
-   AiCode Official Website — 1:1 Native HTML Replica + Minimalist Landing Page
+   Guru Official Website — 1:1 Native HTML Replica + Minimalist Landing Page
    ========================================================================== */
 
 :root {
@@ -23,7 +23,7 @@
   --card-gradient: linear-gradient(135deg, rgba(193, 95, 60, 0.04) 0%, rgba(106, 155, 204, 0.04) 100%);
   --glow-orb: rgba(193, 95, 60, 0.08);
 
-  /* AiCode App Replica Tokens (Exact Match with AppThemePreset.COFFEE) */
+  /* Guru App Replica Tokens (Exact Match with AppThemePreset.COFFEE) */
   --ac-bg: #F5F3EC;
   --ac-surface: #FCFBF7;
   --ac-surface-variant: #EDEAE0;
@@ -79,7 +79,7 @@ html[data-theme="dark"] {
   --card-gradient: linear-gradient(135deg, rgba(224, 138, 107, 0.06) 0%, rgba(143, 180, 219, 0.04) 100%);
   --glow-orb: rgba(224, 138, 107, 0.12);
 
-  /* AiCode App Replica Dark Tokens */
+  /* Guru App Replica Dark Tokens */
   --ac-bg: #1A1917;
   --ac-surface: #232220;
   --ac-surface-variant: #2E2C29;
@@ -491,7 +491,7 @@ code {
 }
 
 /* ==========================================================================
-   1:1 Native HTML/CSS Replica of AiCode App
+   1:1 Native HTML/CSS Replica of Guru App
    ========================================================================== */
 
 .replica-stage {

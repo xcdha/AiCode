@@ -26,9 +26,12 @@ if (keystorePropertiesFile.exists()) {
 //   3. 若无 git 环境或报错，fallback 到默认版本号 "1.7.0-dev"。
 // providers.exec 而非 Runtime.exec：配置缓存要求配置阶段的外部进程调用登记为 provider 输入，
 // 直接 fork 会让缓存条目被丢弃（external process started）。
+// [二开] --match "v*"：仓库同时存在 v1.14.0-rc5 和 upstream/v1.14.0-rc5 两种 tag，
+// 不加过滤时 git describe 可能挑中带 "upstream/" 前缀的那个，导致版本号变成
+// "1.7.0-dev+upstream/…" 这种带斜杠的非语义化串。
 val gitDescribeOutput = providers.exec {
     workingDir = rootProject.projectDir
-    commandLine("git", "describe", "--tags", "--always", "--dirty")
+    commandLine("git", "describe", "--tags", "--always", "--dirty", "--match", "v*")
     isIgnoreExitValue = true
 }.standardOutput.asText
 
@@ -65,10 +68,17 @@ val gitCommitCountOutput = providers.exec {
     isIgnoreExitValue = true
 }.standardOutput.asText
 
+// [二开] versionCode 基线偏移。Guru 旧线的 versionCode 由同一公式算出，已推进到 1513
+// （2026-12-04 设备安装版本，见 archive/guru-full-2check-20261204）。换基座后本仓
+// commit 数从上游 7771f6c4 重新起算，只有 1397，直接构建会低于 1513 触发
+// INSTALL_FAILED_VERSION_DOWNGRADE。加 1000 偏移后为 2397 > 1513，可覆盖安装；
+// 此后每提交 +1 单调递增，与旧线不会交叉。
+val VERSION_CODE_BASE = 1000
+
 fun gitCommitCount(): Int = try {
-    gitCommitCountOutput.get().trim().toIntOrNull() ?: 1
+    (gitCommitCountOutput.get().trim().toIntOrNull() ?: 1) + VERSION_CODE_BASE
 } catch (e: Exception) {
-    1
+    VERSION_CODE_BASE + 1
 }
 
 // AI 内置文档（~/.aicode/docs）的源在仓库根的 docs-site/docs：同一份 Markdown 既构建 VitePress
@@ -86,7 +96,7 @@ val syncAiDocs = tasks.register<Sync>("syncAiDocs") {
 }
 
 android {
-    namespace = "com.aicode"
+    namespace = "com.bysqh.guru"
     compileSdk = 36
     // 不能降到 35.0.0：该版本的 aidl.exe 会把命令行原文写进生成 .java 的首部注释，Windows 路径里的
     // `\universalDebug` 被 javac 当成 Unicode 转义，报“非法的 Unicode 转义”（仅 universal flavor 会踩到）。
@@ -105,7 +115,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.aicode"
+        applicationId = "com.bysqh.guru"
         minSdk = 26
         // 仍锁 targetSdk 28，但阻塞项已不是 PRoot：proot 全套改由 jniLibs 装到 nativeLibraryDir
         // （见 sourceSets 与 packaging.jniLibs 注释），W^X 不再挡容器启动。升级前待解决：
@@ -171,9 +181,9 @@ android {
     }
 
     buildTypes {
-        // debug 加包名后缀 .debug → applicationId 变 com.aicode.debug，与 release（com.aicode）
+        // debug 加包名后缀 .debug → applicationId 变 com.bysqh.guru.debug，与 release（com.bysqh.guru）
         // 可同机共存、互不覆盖。IDE 跑 debug 不再因签名不同卸载已装的正式版。
-        // 注意：因 applicationId 不同，debug 变体私有目录为 /data/data/com.aicode.debug/，
+        // 注意：因 applicationId 不同，debug 变体私有目录为 /data/data/com.bysqh.guru.debug/，
         // release 已解压的容器 rootfs 与工作区项目在 debug 下不可见（需重新解压/clone），属预期隔离行为。
         debug {
             applicationIdSuffix = ".debug"
@@ -193,7 +203,7 @@ android {
             }
         }
         // beta 测试版：继承 release 的全部配置（签名/R8/资源压缩/proguard），仅包名后缀 .beta
-        // → applicationId 变 com.aicode.beta，可与正式版同机共存、互不覆盖。
+        // → applicationId 变 com.bysqh.guru.beta，可与正式版同机共存、互不覆盖。
         // 由 .github/workflows/beta.yml 在 push main 时构建并上传 Artifacts，供测机验证。
         create("beta") {
             initWith(getByName("release"))

@@ -830,7 +830,7 @@ test('definePlugin activates UDS transport when env vars exist and falls back to
       return new Promise((r) => lineWaiters.push(r));
     }
 
-    fallbackChild.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tool.invoke', params: { handler: 'hello', args: { name: 'AiCode' } } }) + '\n');
+    fallbackChild.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tool.invoke', params: { handler: 'hello', args: { name: 'Guru' } } }) + '\n');
     const hostCallMsg = await nextJson();
     assert.equal(hostCallMsg.method, 'host.app.isForeground');
     fallbackChild.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: hostCallMsg.id, result: true }) + '\n');
@@ -841,7 +841,7 @@ test('definePlugin activates UDS transport when env vars exist and falls back to
 
     const respMsg = await nextJson();
     assert.equal(respMsg.id, 1);
-    assert.deepEqual(respMsg.result, { greeted: 'AiCode', fg: true });
+    assert.deepEqual(respMsg.result, { greeted: 'Guru', fg: true });
 
     fallbackChild.stdin.end();
     const code = await new Promise((r) => fallbackChild.once('exit', r));
@@ -1135,7 +1135,7 @@ test('definePlugin supports workflow.invoke async generator streaming over UDS, 
           args: {
             sessionId: 's1',
             turnId: 't1',
-            userRequest: 'AiCode',
+            userRequest: 'Guru',
             mode: 'build',
             workspacePath: '/srv/app'
           }
@@ -1162,8 +1162,8 @@ test('definePlugin supports workflow.invoke async generator streaming over UDS, 
     assert.deepEqual(streamedEvents, [
       { type: 'reasoning.delta', text: 'thinking...' },
       { type: 'assistant.delta', text: 'Hello ' },
-      { type: 'assistant.delta', text: 'AiCode' },
-      { type: 'completed', content: 'Hello AiCode' }
+      { type: 'assistant.delta', text: 'Guru' },
+      { type: 'completed', content: 'Hello Guru' }
     ]);
     assert.deepEqual(endFrame.meta, {
       ok: true,
