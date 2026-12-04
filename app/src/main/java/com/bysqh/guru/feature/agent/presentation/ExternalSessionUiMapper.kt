@@ -3,6 +3,7 @@ package com.bysqh.guru.feature.agent.presentation
 import com.bysqh.guru.feature.agent.domain.model.AgentMessage
 import com.bysqh.guru.feature.agent.domain.model.ChatSession
 import com.bysqh.guru.feature.agent.domain.tool.ToolCall
+import com.bysqh.guru.feature.plugin.domain.session.ExternalAttachmentContext
 import com.bysqh.guru.feature.plugin.domain.session.ExternalMessageBlock
 import com.bysqh.guru.feature.plugin.domain.session.ExternalSessionMessage
 import com.bysqh.guru.feature.plugin.domain.session.ExternalSessionSummary
@@ -16,7 +17,11 @@ object ExternalSessionUiMapper {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun toUiMessages(message: ExternalSessionMessage): List<AgentUIMessage> {
+    fun toUiMessages(
+        message: ExternalSessionMessage,
+        attachmentContext: ExternalAttachmentContext? = null
+    ): List<AgentUIMessage> {
+        val mappedAttachments = mutableListOf<AgentAttachment>()
         val text = buildString {
             for (block in message.blocks) {
                 when (block) {
@@ -26,10 +31,15 @@ object ExternalSessionUiMapper {
                         append(block.text)
                     }
                     is ExternalMessageBlock.Attachment -> {
-                        if (isNotEmpty()) append('\n')
-                        append("[附件")
-                        if (block.name.isNotBlank()) append("：").append(block.name)
-                        append("]")
+                        val attachment = block.toAgentAttachment(message.id, attachmentContext)
+                        if (attachment != null) {
+                            mappedAttachments += attachment
+                        } else {
+                            if (isNotEmpty()) append('\n')
+                            append("[附件")
+                            if (block.name.isNotBlank()) append("：").append(block.name)
+                            append("]")
+                        }
                     }
                     is ExternalMessageBlock.Reasoning, is ExternalMessageBlock.Tool -> Unit
                 }
@@ -47,20 +57,21 @@ object ExternalSessionUiMapper {
             "tool" -> MessageRole.TOOL
             else -> MessageRole.ASSISTANT
         }
-        val timestamp = message.timestamp.takeIf { it > 0L } ?: System.currentTimeMillis()
+        val timestamp = message.timestamp.coerceAtLeast(0L)
         val result = mutableListOf<AgentUIMessage>()
-        if (text.isNotEmpty() || reasoning != null || message.blocks.isEmpty()) {
+        if (text.isNotEmpty() || reasoning != null || mappedAttachments.isNotEmpty() || message.blocks.isEmpty()) {
             result += AgentUIMessage(
                 id = message.id,
                 role = role,
                 content = text,
                 timestamp = timestamp,
-                reasoning = reasoning
+                reasoning = reasoning,
+                attachments = mappedAttachments
             )
         }
         message.blocks.filterIsInstance<ExternalMessageBlock.Tool>().forEachIndexed { index, tool ->
             result += AgentUIMessage(
-                id = tool.id.takeIf { it.isNotBlank() }?.let { "ext-tool-$it" } ?: "${message.id}-tool-$index",
+                id = "${message.id}-tool-$index-${tool.id}",
                 role = MessageRole.TOOL,
                 content = tool.result.orEmpty(),
                 timestamp = timestamp,
@@ -72,8 +83,32 @@ object ExternalSessionUiMapper {
         return result
     }
 
-    fun toUiMessages(messages: List<ExternalSessionMessage>): List<AgentUIMessage> =
-        messages.flatMap { toUiMessages(it) }
+    fun toUiMessages(
+        messages: List<ExternalSessionMessage>,
+        attachmentContext: ExternalAttachmentContext? = null
+    ): List<AgentUIMessage> = messages.flatMap { toUiMessages(it, attachmentContext) }
+
+    private fun ExternalMessageBlock.Attachment.toAgentAttachment(
+        messageId: String,
+        context: ExternalAttachmentContext?
+    ): AgentAttachment? {
+        if (context == null || !context.readSupported) return null
+        val attachmentId = id?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return AgentAttachment(
+            fileName = name.ifBlank { "attachment" },
+            containerPath = "",
+            localPath = "",
+            mimeType = mimeType,
+            sizeBytes = size ?: 0L,
+            isImage = isImage,
+            externalSourceKey = context.sourceKey,
+            externalPluginId = context.pluginId,
+            externalSessionId = context.sessionId,
+            externalMessageId = messageId,
+            externalAttachmentId = attachmentId,
+            externalSelectionToken = context.selectionToken
+        )
+    }
 
     fun toAgentHistory(messages: List<ExternalSessionMessage>): List<AgentMessage> {
         val out = mutableListOf<AgentMessage>()

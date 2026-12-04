@@ -3,13 +3,12 @@ package com.bysqh.guru.feature.settings.data.repository
 import android.content.Context
 import android.net.Uri
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
-import com.bysqh.guru.core.datastore.preferencesCorruptionHandler
+import com.bysqh.guru.core.theme.ThemePackSlot
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -18,11 +17,6 @@ import java.io.FileInputStream
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
-
-private val Context.backgroundDataStore by preferencesDataStore(
-    name = "background_prefs",
-    corruptionHandler = preferencesCorruptionHandler
-)
 
 /**
  * 全局自定义背景：媒体文件拷贝到应用私有目录持久化（不依赖 content URI 授权），
@@ -33,7 +27,8 @@ private val Context.backgroundDataStore by preferencesDataStore(
  */
 @Singleton
 class BackgroundSettingsRepository @Inject constructor(
-    @param:ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context,
+    private val themePacks: ThemePackRepository
 ) {
     /**
      * 背景类型。上游只有静态图片，这里按文件内容把背景分成四类，渲染时各走各的实现：
@@ -59,9 +54,6 @@ class BackgroundSettingsRepository @Inject constructor(
         const val MAX_ALPHA = 0.6f
         /** 最小透明度：0 表示完全透明（背景不可见）。 */
         const val MIN_ALPHA = 0f
-        private val IMAGE_PATH_KEY = stringPreferencesKey("background_image_path")
-        private val ALPHA_KEY = floatPreferencesKey("background_alpha")
-
         /** [二开] 背景类型键；历史数据没有该键时按 [Kind.IMAGE] 兜底，老用户无感升级。 */
         private val IMAGE_KIND_KEY = stringPreferencesKey("background_image_kind")
 
@@ -218,15 +210,13 @@ class BackgroundSettingsRepository @Inject constructor(
     }
 
     /** 当前背景图文件绝对路径；null 表示未设置。 */
-    val imagePathFlow: Flow<String?> = context.backgroundDataStore.data.map { it[IMAGE_PATH_KEY] }
+    val imagePathFlow: Flow<String?> = themePacks.appearanceFlow.map { it.backgroundPath }.distinctUntilChanged()
 
-    /** 背景图不透明度（0.05~0.2，顶层水印保证文字可读）。 */
-    val alphaFlow: Flow<Float> = context.backgroundDataStore.data.map {
-        (it[ALPHA_KEY] ?: DEFAULT_ALPHA).coerceIn(MIN_ALPHA, MAX_ALPHA)
-    }
+    /** 背景图不透明度，由主题包或个人背景设置提供。 */
+    val alphaFlow: Flow<Float> = themePacks.appearanceFlow.map { it.backgroundAlpha }.distinctUntilChanged()
 
     /** [二开] 当前背景类型；键缺失或值无法识别时按静态图片处理。 */
-    val kindFlow: Flow<Kind> = context.backgroundDataStore.data.map { prefs ->
+    val kindFlow: Flow<Kind> = context.legacyBackgroundDataStore.data.map { prefs ->
         prefs[IMAGE_KIND_KEY]
             ?.let { name -> Kind.entries.firstOrNull { it.name == name } }
             ?: Kind.IMAGE
@@ -253,30 +243,41 @@ class BackgroundSettingsRepository @Inject constructor(
             }.getOrDefault(false)
         }
         if (!copied) return
-        val oldPath = context.backgroundDataStore.data.first()[IMAGE_PATH_KEY]
         // [二开] 以文件头为准：MIME 可能为 null，且分不出动图 / 静态 WebP。
         val detected = withContext(Dispatchers.IO) { detectKind(target) }
-        context.backgroundDataStore.edit {
-            it[IMAGE_PATH_KEY] = target.absolutePath
-            it[IMAGE_KIND_KEY] = detected.name
+        var oldPath: String? = null
+        themePacks.editAppearance {
+            // Only replace/delete the personal file; appearance.backgroundPath may point into a theme-pack generation.
+            oldPath = it[BACKGROUND_IMAGE_KEY]
+            it[BACKGROUND_IMAGE_KEY] = target.absolutePath
+            it.remove(PERSONAL_BACKGROUND_HIDDEN_KEY)
+            themePacks.resetSelection(it, ThemePackSlot.BACKGROUND)
         }
-        oldPath?.let { runCatching { File(it).delete() } }
+        context.legacyBackgroundDataStore.edit { it[IMAGE_KIND_KEY] = detected.name }
+        oldPath?.takeIf { it != target.absolutePath }?.let { runCatching { File(it).delete() } }
     }
 
     /** 移除背景：删媒体文件并清路径与类型。 */
     suspend fun clearBackground() {
-        val oldPath = context.backgroundDataStore.data.first()[IMAGE_PATH_KEY]
-        context.backgroundDataStore.edit {
-            it.remove(IMAGE_PATH_KEY)
-            it.remove(IMAGE_KIND_KEY)
+        val current = themePacks.appearanceFlow.first()
+        val personalPath = current.personalBackgroundPath
+        val activePath = current.backgroundPath
+        if (activePath != null && activePath != personalPath) {
+            // The visible image belongs to a theme pack; remove that source and reveal, but keep, any hidden personal image.
+            themePacks.selectBackground(usePersonal = true)
+            return
         }
-        oldPath?.let { runCatching { File(it).delete() } }
+        themePacks.editAppearance {
+            it.remove(BACKGROUND_IMAGE_KEY)
+            it.remove(PERSONAL_BACKGROUND_HIDDEN_KEY)
+            themePacks.resetSelection(it, ThemePackSlot.BACKGROUND)
+        }
+        context.legacyBackgroundDataStore.edit { it.remove(IMAGE_KIND_KEY) }
+        personalPath?.let { runCatching { File(it).delete() } }
     }
 
     suspend fun setBackgroundAlpha(alpha: Float) {
-        context.backgroundDataStore.edit {
-            it[ALPHA_KEY] = alpha.coerceIn(MIN_ALPHA, MAX_ALPHA)
-        }
+        themePacks.editAppearance { themePacks.setBackgroundOpacity(it, alpha.coerceIn(MIN_ALPHA, MAX_ALPHA)) }
     }
 
     /**

@@ -182,13 +182,14 @@ class AnthropicAdapter @Inject constructor(
         messages: List<AgentMessage>,
         tools: List<AgentTool>,
         reasoningEffort: String?,
-        fastMode: Boolean
+        fastMode: Boolean,
+        httpContext: AgentHttpRequestContext?
     ): Flow<AIStreamChunk> = flow {
         withRequestPermit(
             onQueued = { emit(AIStreamChunk.RequestQueued(it)) },
             onAdmitted = { emit(AIStreamChunk.RequestStarted) }
         ) {
-            emitAll(completeStreamRequest(systemPrompt, messages, tools, reasoningEffort, fastMode))
+            emitAll(completeStreamRequest(systemPrompt, messages, tools, reasoningEffort, fastMode, httpContext))
         }
     }
 
@@ -197,7 +198,8 @@ class AnthropicAdapter @Inject constructor(
         messages: List<AgentMessage>,
         tools: List<AgentTool>,
         reasoningEffort: String?,
-        fastMode: Boolean
+        fastMode: Boolean,
+        httpContext: AgentHttpRequestContext?
     ): Flow<AIStreamChunk> = channelFlow {
         val converted = convertToAnthropicMessages(messages, cacheBreakpointsEnabled)
         val anthropicMessages = converted.messages
@@ -258,7 +260,7 @@ class AnthropicAdapter @Inject constructor(
             // content block index -> thinking / redacted_thinking 累积；按 index 分槽，避免一轮多个思考块被合并。
             val thinkingBlocks = LinkedHashMap<Int, ThinkingBlockAcc>()
 
-            val body = firstContent.awaitBody(api.streamMessage(url = resolveUrl(), apiKey = apiKey, extraHeaders = extraHeaders(), request = request))
+            val body = firstContent.awaitBody(api.streamMessage(url = resolveUrl(), apiKey = apiKey, extraHeaders = extraHeaders(), request = request, httpContext = httpContext))
 
             body.use { rb ->
                 firstContent.attach { rb.close() }

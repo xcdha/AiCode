@@ -8,6 +8,7 @@ import com.bysqh.guru.feature.agent.data.remote.anthropic.AnthropicMessageRespon
 import com.bysqh.guru.feature.agent.data.remote.anthropic.AnthropicStopDetails
 import com.bysqh.guru.feature.agent.data.remote.anthropic.AnthropicUsage
 import com.bysqh.guru.feature.agent.domain.model.AgentMessage
+import com.bysqh.guru.feature.agent.domain.provider.AgentHttpRequestContext
 import com.bysqh.guru.feature.agent.domain.tool.ToolCall
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
@@ -30,6 +31,7 @@ class AnthropicAdapterTest {
     private class FakeApi(var response: AnthropicMessageResponse) : AnthropicApi {
         var lastRequest: AnthropicMessageRequest? = null
         val streamRequests = mutableListOf<AnthropicMessageRequest>()
+        val streamContexts = mutableListOf<AgentHttpRequestContext?>()
         val streamCalls = ArrayDeque<Call<ResponseBody>>()
 
         override suspend fun createMessage(
@@ -48,10 +50,12 @@ class AnthropicAdapterTest {
             apiKey: String,
             version: String,
             extraHeaders: Map<String, String>,
-            request: AnthropicMessageRequest
+            request: AnthropicMessageRequest,
+            httpContext: AgentHttpRequestContext?
         ): Call<ResponseBody> {
             lastRequest = request
             streamRequests += request
+            streamContexts += httpContext
             return streamCalls.removeFirst()
         }
     }
@@ -101,6 +105,28 @@ class AnthropicAdapterTest {
     }
 
     private fun toolCall(id: String) = ToolCall(id = id, name = "readFile", arguments = JsonObject(emptyMap()))
+
+    @Test
+    fun streamForwardsRequestContextWithoutChangingItsIdentity() = runTest {
+        val api = FakeApi(response())
+        api.streamCalls += responseCall("event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+        val context = AgentHttpRequestContext(
+            runId = "run-1",
+            sessionId = "session-1",
+            scope = "main",
+            agentName = null,
+            mode = "BUILD",
+            requestId = "request-1"
+        )
+
+        adapter(api).completeStream(
+            "system",
+            listOf(AgentMessage.UserMessage(content = "hello")),
+            httpContext = context
+        ).toList()
+
+        assertTrue(context === api.streamContexts.single())
+    }
 
     @Test
     fun streamHttpErrorMapsMessageIndexToSourceMessage() = runTest {

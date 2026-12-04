@@ -13,6 +13,8 @@ import com.bysqh.guru.feature.agent.domain.shizuku.ShizukuManager
 import com.bysqh.guru.feature.agent.domain.shizuku.ShizukuState
 import com.bysqh.guru.feature.agent.domain.session.AgentRunStateStore
 import com.bysqh.guru.feature.plugin.data.PluginBackupPermissionRepository
+import com.bysqh.guru.feature.plugin.data.PluginChatDisplayGrant
+import com.bysqh.guru.feature.plugin.data.PluginChatDisplayPermissionRepository
 import com.bysqh.guru.feature.plugin.data.PluginDevPackageBuilder
 import com.bysqh.guru.feature.plugin.data.PluginDevSettingsRepository
 import com.bysqh.guru.feature.plugin.data.PluginOverlayPermissionRepository
@@ -33,6 +35,7 @@ import com.bysqh.guru.feature.plugin.domain.PluginPreview
 import com.bysqh.guru.feature.plugin.domain.PluginPreviewResult
 import com.bysqh.guru.feature.plugin.domain.PluginPage
 import com.bysqh.guru.feature.plugin.domain.PluginUiEntry
+import com.bysqh.guru.feature.plugin.domain.declaresChatDisplayTransform
 import com.bysqh.guru.feature.plugin.overlay.PluginOverlayManager
 import com.bysqh.guru.feature.plugin.runtime.PluginDependencyResult
 import com.bysqh.guru.feature.plugin.runtime.PluginChatService
@@ -77,10 +80,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 
 /** 导入插件包的界面状态。 */
@@ -128,7 +134,7 @@ data class PluginDevProject(
     val installedVersion: String?,
     val installedDevelopment: Boolean = false,
     val lastModified: Long,
-    val error: String? = null,
+    val error: PluginErrorCode? = null,
     val name: LocalizedText? = null,
     val description: LocalizedText? = null,
     val publisher: String? = null
@@ -166,6 +172,7 @@ class PluginsViewModel @Inject constructor(
     private val shizukuPermissionRepository: PluginShizukuPermissionRepository,
     private val overlayPermissionRepository: PluginOverlayPermissionRepository,
     private val backupPermissionRepository: PluginBackupPermissionRepository,
+    private val chatDisplayPermissionRepository: PluginChatDisplayPermissionRepository,
     private val overlayManager: PluginOverlayManager,
     private val shizukuManager: ShizukuManager,
     private val shizukuRunner: PluginShizukuRunner,
@@ -216,6 +223,10 @@ class PluginsViewModel @Inject constructor(
                 plugin.isActive && plugin.content.backup != null && grants.containsKey(plugin.id)
             }.map { it.id }.toSet()
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** 全部聊天显示转化授权，按插件 ID 独立保存；单个插件的启用/撤销互不影响。 */
+    val chatDisplayGrants: StateFlow<Map<String, PluginChatDisplayGrant>> =
+        chatDisplayPermissionRepository.grants.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     private val _importState = MutableStateFlow<PluginImportState>(PluginImportState.Idle)
     val importState: StateFlow<PluginImportState> = _importState.asStateFlow()
@@ -315,6 +326,10 @@ class PluginsViewModel @Inject constructor(
             when (val result = manager.install(state.preview.token, state.origin)) {
                 is PluginInstallResult.Installed -> {
                     pluginRuntimeManager.closePlugin(result.pluginId)
+                    if (chatDisplayPermissionRepository.current().containsKey(result.pluginId)) {
+                        // 同 ID 安装 / 升级 / 重装都会换安装代际，该插件的旧授权不能自动恢复。
+                        chatDisplayPermissionRepository.revoke(result.pluginId)
+                    }
                     if (installSourceChanged(state.preview, state.origin)) {
                         // 来源变了就不沿用旧包拿到的高危授权，启用状态保持原样
                         shizukuPermissionRepository.revoke(result.pluginId)
@@ -452,12 +467,16 @@ class PluginsViewModel @Inject constructor(
     /** 从开发目录打 zip 后走现有预览流程，安装仍需使用者在预览里确认。 */
     fun installDevProject(project: PluginDevProject) {
         if (_importState.value !is PluginImportState.Idle && _importState.value !is PluginImportState.Failed) return
+        if (project.error != null) {
+            _importState.value = PluginImportState.Failed(listOf(PluginError(project.error)))
+            return
+        }
         _importState.value = PluginImportState.Reading
         viewModelScope.launch(Dispatchers.IO) {
             val zip = File(context.cacheDir, "plugin-dev-${project.dirName}.zip")
             val result = try {
                 PluginDevPackageBuilder.zip(File(manager.devDir, project.dirName), zip)
-                zip.inputStream().use { manager.preview(it) }
+                zip.inputStream().use { manager.preview(it, development = true) }
             } catch (e: Exception) {
                 FileLogger.w(TAG, "打包开发插件失败: ${project.dirName}", e)
                 PluginPreviewResult.Failed(listOf(PluginError(PluginErrorCode.ARCHIVE_UNREADABLE)))
@@ -502,6 +521,7 @@ class PluginsViewModel @Inject constructor(
                 shizukuPermissionRepository.revoke(id)
                 overlayManager.revokePermissionAndClosePlugin(id)
                 backupPermissionRepository.revoke(id)
+                chatDisplayPermissionRepository.revoke(id)
             } else {
                 overlayManager.closePlugin(id)
             }
@@ -546,6 +566,18 @@ class PluginsViewModel @Inject constructor(
         }
     }
 
+    /** 聊天显示转化授权；按插件独立启用或撤销，可同时启用多个插件。 */
+    fun setChatDisplayGranted(plugin: InstalledPlugin, granted: Boolean) {
+        if (!plugin.declaresChatDisplayTransform()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            if (granted) {
+                chatDisplayPermissionRepository.select(plugin)
+            } else {
+                chatDisplayPermissionRepository.revoke(plugin.id)
+            }
+        }
+    }
+
     /** 提供商注册失败不影响安装/启停本身；插件页重新切换一次即可重试。 */
     private suspend fun syncProviders(pluginId: String) {
         try {
@@ -574,8 +606,10 @@ class PluginsViewModel @Inject constructor(
                 val parsed = runCatching {
                     if (manifestFile.isFile) PluginManifestParser.parse(manifestFile.readText()) else null
                 }.getOrNull()
-                val lastModified = dir.walkTopDown().filter { it.isFile }
-                    .maxOfOrNull { it.lastModified() } ?: 0L
+                val isTheme = (parsed as? ManifestParseResult.Success)?.manifest?.themes?.isNotEmpty() == true
+                val lastModified = if (isTheme) manifestFile.lastModified() else {
+                    dir.walkTopDown().filter { it.isFile }.maxOfOrNull { it.lastModified() } ?: 0L
+                }
                 when (parsed) {
                     is ManifestParseResult.Success -> PluginDevProject(
                         dirName = dir.name,
@@ -587,6 +621,7 @@ class PluginsViewModel @Inject constructor(
                                 plugin.record.devDirName == dir.name
                         },
                         lastModified = lastModified,
+                        error = PluginErrorCode.THEME_DEV_UNSUPPORTED.takeIf { isTheme },
                         name = parsed.manifest.name,
                         description = parsed.manifest.description,
                         publisher = parsed.manifest.publisher
@@ -598,7 +633,8 @@ class PluginsViewModel @Inject constructor(
                         installedVersion = null,
                         installedDevelopment = false,
                         lastModified = lastModified,
-                        error = "manifest"
+                        error = (parsed as? ManifestParseResult.Failure)?.errors?.firstOrNull()?.code
+                            ?: PluginErrorCode.MANIFEST_MISSING
                     )
                 }
             }
@@ -697,21 +733,21 @@ class PluginsViewModel @Inject constructor(
 
     /**
      * 槽位动作入口：复核插件仍启用后调用 runtime 的 `ui.invoke`。
-     * handler 返回 `{message}` 时交给 UI 显示；失败返回错误文案。
+     * handler 可返回 `{message}` 与可选的 `edits`；edits 交给调用方按编辑器会话校验后应用。
      */
     fun runUiAction(
         entry: PluginUiEntry,
         entryContext: PluginEntryContext,
-        onMessage: (String?) -> Unit
+        onResult: (PluginUiActionResult) -> Unit
     ) {
         val handler = entry.handler ?: return
         viewModelScope.launch {
-            val message = try {
+            val result = try {
                 val plugin = manager.plugins.value.firstOrNull { it.id == entry.pluginId && it.isActive }
                     ?: throw IllegalStateException(context.getString(R.string.plugin_tool_not_authorized))
                 val runtime = plugin.content.runtime
                     ?: throw IllegalStateException(context.getString(R.string.plugin_runtime_failed))
-                val result = withContext(Dispatchers.IO) {
+                val raw = withContext(Dispatchers.IO) {
                     pluginRuntimeManager.invoke(
                         pluginId = plugin.id,
                         version = plugin.record.version,
@@ -727,21 +763,69 @@ class PluginsViewModel @Inject constructor(
                             entryContext.language?.let { put("language", it) }
                             entryContext.lineStart?.let { put("lineStart", it) }
                             entryContext.lineEnd?.let { put("lineEnd", it) }
+                            entryContext.startColumn?.let { put("startColumn", it) }
+                            entryContext.endColumn?.let { put("endColumn", it) }
+                            entryContext.selectionTruncated.takeIf { it }?.let { put("selectionTruncated", true) }
+                            entryContext.documentText?.let { put("documentText", it) }
+                            entryContext.documentTruncated.takeIf { it }?.let { put("documentTruncated", true) }
+                            entryContext.lineCount?.let { put("lineCount", it) }
+                            put("dirty", entryContext.dirty)
+                            entryContext.editorSessionId?.let { put("editorSessionId", it) }
+                            entryContext.documentVersion?.let { put("documentVersion", it) }
                         },
                         method = "ui.invoke",
                         timeoutMs = ACTION_TIMEOUT_MS
                     )
                 }
-                (result as? JsonObject)?.get("message")?.let { (it as? JsonPrimitive)?.contentOrNull }
+                val edits = parsePluginEdits(raw)
+                if (edits == null) {
+                    PluginUiActionResult(message = context.getString(R.string.plugin_action_invalid_edits))
+                } else {
+                    PluginUiActionResult(
+                        message = (raw as? JsonObject)?.get("message")
+                            ?.let { (it as? JsonPrimitive)?.contentOrNull },
+                        edits = edits
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 FileLogger.w(TAG, "插件槽位动作失败: ${entry.pluginId}/${entry.localId}", e)
-                e.message ?: context.getString(R.string.plugin_runtime_failed)
+                PluginUiActionResult(message = e.message ?: context.getString(R.string.plugin_runtime_failed))
             }
-            onMessage(message)
+            onResult(result)
         }
     }
+
+    /** 返回 null 表示声明了 edits 但结构不合法；字段缺失视为没有修改。 */
+    private fun parsePluginEdits(result: Any?): List<PluginTextEdit>? {
+        val obj = result as? JsonObject ?: return emptyList()
+        val raw = obj["edits"] ?: return emptyList()
+        if (raw is JsonNull) return emptyList()
+        val array = raw as? JsonArray ?: return null
+        if (array.size > MAX_PLUGIN_EDITS) return null
+        var totalChars = 0
+        val edits = ArrayList<PluginTextEdit>(array.size)
+        for (element in array) {
+            val item = element as? JsonObject ?: return null
+            val startLine = item.intValue("startLine") ?: return null
+            val startColumn = item.intValue("startColumn") ?: return null
+            val endLine = item.intValue("endLine") ?: return null
+            val endColumn = item.intValue("endColumn") ?: return null
+            val newText = (item["newText"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+                ?: return null
+            if (startLine < 1 || startColumn < 1 || endLine < 1 || endColumn < 1) return null
+            if (endLine < startLine || (endLine == startLine && endColumn < startColumn)) return null
+            if (newText.length > MAX_PLUGIN_EDIT_CHARS) return null
+            totalChars += newText.length
+            if (totalChars > MAX_PLUGIN_EDIT_TOTAL_CHARS) return null
+            edits += PluginTextEdit(startLine, startColumn, endLine, endColumn, newText)
+        }
+        return edits
+    }
+
+    private fun JsonObject.intValue(key: String): Int? =
+        (this[key] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
 
     /** 为插件设置页构造宿主桥；桥与 WebView 一起缓存，由 [PluginWebViewCache] 统一释放。 */
     fun createWebBridge(
@@ -782,6 +866,10 @@ class PluginsViewModel @Inject constructor(
         const val DEV_WATCH_RETRY_MS = 1_000L
         const val SETTINGS_SAVE_DEBOUNCE_MS = 500L
         const val ACTION_TIMEOUT_MS = 10_000L
+        const val MAX_PLUGIN_EDITS = 100
+        // 整文件格式化会返回一条覆盖全文的替换，单条上限需与 documentText 上限匹配。
+        const val MAX_PLUGIN_EDIT_CHARS = 1024 * 1024
+        const val MAX_PLUGIN_EDIT_TOTAL_CHARS = 2 * 1024 * 1024
 
         /** 构建产物类目录不参与开发目录监听，避免一次编译触发整批重扫。 */
         val DEV_IGNORED_NAMES = setOf(".git", "node_modules", ".venv", "__pycache__", ".idea")

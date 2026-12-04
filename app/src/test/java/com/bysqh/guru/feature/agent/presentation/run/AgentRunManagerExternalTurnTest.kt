@@ -9,6 +9,7 @@ import com.bysqh.guru.feature.agent.domain.checkpoint.CheckpointManager
 import com.bysqh.guru.feature.agent.domain.command.SlashCommandRegistry
 import com.bysqh.guru.feature.agent.domain.container.LinuxContainerEngine
 import com.bysqh.guru.feature.agent.domain.model.AgentContext
+import com.bysqh.guru.feature.agent.domain.model.AgentImage
 import com.bysqh.guru.feature.agent.domain.model.AgentMessage
 import com.bysqh.guru.feature.agent.domain.model.AgentMode
 import com.bysqh.guru.feature.agent.domain.notification.AgentNotificationCenter
@@ -28,6 +29,7 @@ import com.bysqh.guru.feature.agent.domain.workflow.AgentEvent
 import com.bysqh.guru.feature.agent.domain.workflow.AgentWorkflow
 import com.bysqh.guru.feature.agent.domain.workflow.AgentWorkflowRegistry
 import com.bysqh.guru.feature.agent.domain.workflow.WorkflowDescriptor
+import com.bysqh.guru.feature.agent.presentation.AgentAttachment
 import com.bysqh.guru.feature.agent.presentation.AgentUIState
 import com.bysqh.guru.feature.agent.presentation.notification.AgentApprovalNotificationManager
 import com.bysqh.guru.feature.agent.presentation.notification.AgentLiveNotificationManager
@@ -42,12 +44,15 @@ import com.bysqh.guru.feature.settings.domain.service.ModelCostCalculator
 import com.bysqh.guru.feature.terminal.domain.TerminalSessionManager
 import com.bysqh.guru.feature.terminal.domain.TerminalSessionProvider
 import io.mockk.Called
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
@@ -56,7 +61,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -143,6 +148,9 @@ class AgentRunManagerExternalTurnTest {
             workspaceRepository = mockk {
                 every { current } returns MutableStateFlow(null)
                 every { bindBrowserWorkspace(null) } returns null
+                coEvery { withCurrentWorkspace(null, any()) } coAnswers {
+                    secondArg<suspend () -> Boolean>().invoke()
+                }
             },
             context = context
         )
@@ -206,7 +214,7 @@ class AgentRunManagerExternalTurnTest {
         }
 
         val history = listOf(AgentMessage.UserMessage(id = "u0", content = "上一轮"))
-        val job = manager.launchExternalTurn(
+        val job = checkNotNull(manager.launchExternalTurn(
             externalSessionId = extSessionId,
             workflowId = workflowId,
             request = "请修复单测",
@@ -217,7 +225,7 @@ class AgentRunManagerExternalTurnTest {
             mode = AgentMode.PLAN,
             onCommittedEvent = { committedEvents += it },
             onFinished = { succeeded -> finishedSuccess = succeeded }
-        )
+        ))
 
         withTimeout(3000) { deltaGate.await() }
         assertTrue(manager.agentStates.value[extSessionId] is AgentUIState.Streaming)
@@ -273,12 +281,12 @@ class AgentRunManagerExternalTurnTest {
             emit(AgentEvent.Completed)
         }
 
-        val firstJob = manager.launchExternalTurn(
+        val firstJob = checkNotNull(manager.launchExternalTurn(
             externalSessionId = extSessionId,
             workflowId = null,
             request = "first",
             workspacePath = "/tmp/ws"
-        )
+        ))
         val secondJob = manager.launchExternalTurn(
             externalSessionId = extSessionId,
             workflowId = null,
@@ -286,12 +294,154 @@ class AgentRunManagerExternalTurnTest {
             workspacePath = "/tmp/ws"
         )
 
-        assertSame(firstJob, secondJob)
+        assertNull(secondJob)
         gate.complete(Unit)
         withTimeout(3000) { firstJob.join() }
 
         verify(exactly = 1) { defaultWorkflow.executeEvents("first", any(), any()) }
         verify(exactly = 0) { defaultWorkflow.executeEvents("second", any(), any()) }
+    }
+
+    @Test
+    fun cancelledExternalTurnKeepsAdmissionUntilOnFinishedReturns() = runBlocking {
+        withTimeout(5000) {
+            val sessionId = "ext:draining"
+            val started = CompletableDeferred<Unit>()
+            val finishing = CompletableDeferred<Unit>()
+            val finishGate = CompletableDeferred<Unit>()
+            every { defaultWorkflow.executeEvents("first", any(), any()) } returns flow {
+                started.complete(Unit)
+                awaitCancellation()
+            }
+            val first = checkNotNull(manager.launchExternalTurn(
+                sessionId, null, "first", "/tmp/ws",
+                onFinished = {
+                    finishing.complete(Unit)
+                    finishGate.await()
+                }
+            ))
+            try {
+                started.await()
+                manager.stopAgentSession(sessionId)
+                finishing.await()
+                assertFalse(manager.isSessionRunning(sessionId))
+                assertTrue(manager.isSessionBusyOrStopping(sessionId))
+                assertTrue(sessionId in manager.cancellingSessions.value)
+                assertNull(manager.launchExternalTurn(sessionId, null, "too early", "/tmp/ws"))
+                verify(exactly = 0) { defaultWorkflow.executeEvents("too early", any(), any()) }
+            } finally {
+                finishGate.complete(Unit)
+            }
+            first.join()
+            assertFalse(manager.isSessionBusyOrStopping(sessionId))
+            assertFalse(sessionId in manager.cancellingSessions.value)
+            checkNotNull(manager.launchExternalTurn(sessionId, null, "after finish", "/tmp/ws")).join()
+            verify(exactly = 1) { defaultWorkflow.executeEvents("after finish", any(), any()) }
+        }
+    }
+
+    @Test
+    fun rewindWaitsForExternalTurnAndItsFinishedCallback() = runBlocking {
+        withTimeout(5000) {
+            val sessionId = "ext:rewind"
+            val started = CompletableDeferred<Unit>()
+            val finishing = CompletableDeferred<Unit>()
+            val finishGate = CompletableDeferred<Unit>()
+            val committed = CompletableDeferred<Unit>()
+            every { defaultWorkflow.executeEvents("first", any(), any()) } returns flow {
+                started.complete(Unit)
+                awaitCancellation()
+            }
+            val first = checkNotNull(manager.launchExternalTurn(
+                sessionId, null, "first", "/tmp/ws",
+                onFinished = {
+                    finishing.complete(Unit)
+                    finishGate.await()
+                }
+            ))
+            started.await()
+            val rewind = async {
+                manager.withSessionRewind(sessionId) { committed.complete(Unit) }
+            }
+            try {
+                finishing.await()
+                assertFalse(committed.isCompleted)
+                assertFalse(rewind.isCompleted)
+                assertTrue(manager.isSessionBusyOrStopping(sessionId))
+            } finally {
+                finishGate.complete(Unit)
+            }
+            assertTrue(rewind.await())
+            first.join()
+            assertTrue(committed.isCompleted)
+            assertFalse(manager.isSessionBusyOrStopping(sessionId))
+        }
+    }
+
+    @Test
+    fun clearExternalSessionDoesNotRestoreStateWhileOldTurnDrains() = runBlocking {
+        withTimeout(5000) {
+            val sessionId = "ext:deleted"
+            val started = CompletableDeferred<Unit>()
+            val finishing = CompletableDeferred<Unit>()
+            val finishGate = CompletableDeferred<Unit>()
+            every { defaultWorkflow.executeEvents("first", any(), any()) } returns flow {
+                started.complete(Unit)
+                awaitCancellation()
+            }
+            val first = checkNotNull(manager.launchExternalTurn(
+                sessionId, null, "first", "/tmp/ws",
+                onFinished = {
+                    finishing.complete(Unit)
+                    finishGate.await()
+                }
+            ))
+            try {
+                started.await()
+                manager.clearSessionRuntimeState(sessionId)
+                finishing.await()
+                assertFalse(manager.agentStates.value.containsKey(sessionId))
+                assertTrue(manager.isSessionBusyOrStopping(sessionId))
+                val rejected = manager.launchExternalTurn(sessionId, null, "too early", "/tmp/ws")
+                assertNull(rejected)
+                verify(exactly = 0) { defaultWorkflow.executeEvents("too early", any(), any()) }
+            } finally {
+                finishGate.complete(Unit)
+            }
+            first.join()
+            assertFalse(manager.agentStates.value.containsKey(sessionId))
+            assertFalse(manager.isSessionBusyOrStopping(sessionId))
+            assertFalse(sessionId in manager.cancellingSessions.value)
+        }
+    }
+
+    @Test
+    fun launchExternalTurnPassesImagesAndAttachmentMetadata() = runBlocking {
+        val contextSlot = slot<AgentContext>()
+        val images = listOf(AgentImage("image/png", "aW1hZ2U=", "/tmp/picture.png"))
+        val attachment = AgentAttachment("notes.txt", "/workspace/notes.txt", "/tmp/notes.txt", "text/plain", 12L, false)
+        every { defaultWorkflow.executeEvents("read attachment", capture(contextSlot), any()) } returns emptyFlow()
+        withTimeout(3000) {
+            checkNotNull(manager.launchExternalTurn(
+                "ext:attachments", null, "read attachment", "/tmp/ws",
+                inputImages = images, inputAttachments = listOf(attachment)
+            )).join()
+        }
+        assertEquals(images, contextSlot.captured.inputImages)
+        val turn = checkNotNull(contextSlot.captured.turn)
+        assertEquals("read attachment", turn.rawUserRequest)
+        val actual = turn.attachments.single()
+        assertEquals(attachment.fileName, actual.fileName)
+        assertEquals(attachment.containerPath, actual.containerPath)
+        assertEquals(attachment.localPath, actual.localPath)
+        assertEquals(attachment.mimeType, actual.mimeType)
+        assertEquals(attachment.sizeBytes, actual.sizeBytes)
+        assertEquals(attachment.isImage, actual.isImage)
+        verify {
+            chatSessionDao wasNot Called
+            agentMessageDao wasNot Called
+            messagePersistenceUseCase wasNot Called
+        }
     }
 
     @Test
@@ -302,13 +452,13 @@ class AgentRunManagerExternalTurnTest {
             emit(AgentEvent.Failed("remote error"))
         }
 
-        val failJob = manager.launchExternalTurn(
+        val failJob = checkNotNull(manager.launchExternalTurn(
             externalSessionId = failSessionId,
             workflowId = null,
             request = "boom",
             workspacePath = "/tmp/ws",
             onFinished = { succeeded -> failFinished = succeeded }
-        )
+        ))
         withTimeout(3000) { failJob.join() }
 
         assertEquals(false, failFinished)
@@ -325,13 +475,13 @@ class AgentRunManagerExternalTurnTest {
             hangGate.await()
         }
 
-        val stopJob = manager.launchExternalTurn(
+        val stopJob = checkNotNull(manager.launchExternalTurn(
             externalSessionId = stopSessionId,
             workflowId = null,
             request = "hang",
             workspacePath = "/tmp/ws",
             onFinished = { succeeded -> stopFinished = succeeded }
-        )
+        ))
         withTimeout(3000) { startedGate.await() }
         manager.stopAgentSession(stopSessionId)
         withTimeout(3000) { stopJob.join() }

@@ -68,51 +68,61 @@ import com.bysqh.guru.feature.settings.data.remote.UpdateCheckService
 import com.bysqh.guru.feature.settings.data.repository.UpdateCheckSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.UpdateChannel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import com.bysqh.guru.R
+import com.bysqh.guru.core.theme.AccentColor
+import com.bysqh.guru.core.theme.AppearanceOptions
+import com.bysqh.guru.core.theme.PaletteStyle
+import com.bysqh.guru.core.theme.ThemePackSlot
+import com.bysqh.guru.core.theme.UiStyle
+import com.bysqh.guru.feature.plugin.domain.PluginManager
+import com.bysqh.guru.feature.plugin.domain.PluginTheme
+import com.bysqh.guru.feature.settings.data.repository.AgentSoundSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.AppThemeMode
-import com.bysqh.guru.feature.settings.data.repository.ContainerSettingsRepository
-import com.bysqh.guru.feature.settings.data.repository.DownloadedImageRecord
-import com.bysqh.guru.feature.settings.data.repository.effectiveVersion
-import com.bysqh.guru.feature.settings.data.repository.ExecutionMode
+import com.bysqh.guru.feature.settings.data.repository.AppearanceConfiguration
+import com.bysqh.guru.feature.settings.data.repository.ApprovalNotificationSettingsRepository
+import com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.CompactionModelSettingsRepository
+import com.bysqh.guru.feature.settings.data.repository.ContainerSettingsRepository
+import com.bysqh.guru.feature.settings.data.repository.DEFAULT_SFTP_CHANNEL_LIMIT
 import com.bysqh.guru.feature.settings.data.repository.DefaultModelSettingsRepository
-import com.bysqh.guru.feature.settings.data.repository.TitleModelSettingsRepository
-import com.bysqh.guru.feature.settings.data.repository.SubagentTierSettingsRepository
+import com.bysqh.guru.feature.settings.data.repository.DownloadedImageRecord
+import com.bysqh.guru.feature.settings.data.repository.ExecutionMode
 import com.bysqh.guru.feature.settings.data.repository.ExecutionModeHolder
 import com.bysqh.guru.feature.settings.data.repository.ExecutionModeRepository
 import com.bysqh.guru.feature.settings.data.repository.GeneralSettingsRepository
-import com.bysqh.guru.feature.settings.data.repository.DEFAULT_SFTP_CHANNEL_LIMIT
-import com.bysqh.guru.feature.settings.data.repository.AgentSoundSettingsRepository
+import com.bysqh.guru.feature.settings.data.repository.GestureSettingsRepository
+import com.bysqh.guru.feature.settings.data.repository.ImageGenModelSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.KeepaliveSettingsRepository
-import com.bysqh.guru.feature.settings.data.repository.LiveNotificationSettingsRepository
-import com.bysqh.guru.feature.settings.data.repository.ApprovalNotificationSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.LanguageSettingsRepository
+import com.bysqh.guru.feature.settings.data.repository.LiveNotificationSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.LogSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.ProxyConfig
 import com.bysqh.guru.feature.settings.data.repository.ProxySettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.ScreenOnSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.StartupSessionMode
+import com.bysqh.guru.feature.settings.data.repository.SubagentTierSettingsRepository
+import com.bysqh.guru.feature.settings.data.repository.ThemePackRepository
 import com.bysqh.guru.feature.settings.data.repository.ThemeSettingsRepository
+import com.bysqh.guru.feature.settings.data.repository.TitleModelSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.ToolSafetySettingsRepository
-import com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository
-import com.bysqh.guru.feature.settings.data.repository.ImageGenModelSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.VisionModelSettingsRepository
-import com.bysqh.guru.feature.workspace.domain.RemoteAgentConfigIdentityChangedException
-import com.bysqh.guru.feature.workspace.domain.model.RemoteConnection
-import com.bysqh.guru.feature.workspace.domain.repository.RemoteRepository
+import com.bysqh.guru.feature.settings.data.repository.effectiveVersion
 import com.bysqh.guru.feature.settings.domain.model.AIProviderConfig
 import com.bysqh.guru.feature.settings.domain.model.DashboardContext
 import com.bysqh.guru.feature.settings.domain.model.ModelMetadata
-import com.bysqh.guru.feature.settings.domain.model.modelMetadataKey
 import com.bysqh.guru.feature.settings.domain.model.ProviderDashboardResult
 import com.bysqh.guru.feature.settings.domain.model.ProviderDashboardState
-import com.bysqh.guru.feature.settings.domain.service.ModelCostCalculator
-import com.bysqh.guru.feature.settings.domain.service.ProviderDashboardRunner
 import com.bysqh.guru.feature.settings.domain.model.ProviderType
 import com.bysqh.guru.feature.settings.domain.model.ProxyType
-import com.bysqh.guru.R
+import com.bysqh.guru.feature.settings.domain.model.modelMetadataKey
 import com.bysqh.guru.feature.settings.domain.repository.AIProviderRepository
+import com.bysqh.guru.feature.settings.domain.service.ModelCostCalculator
+import com.bysqh.guru.feature.settings.domain.service.ProviderDashboardRunner
 import com.bysqh.guru.feature.terminal.data.repository.TerminalSettings
 import com.bysqh.guru.feature.terminal.data.repository.TerminalSettingsRepository
+import com.bysqh.guru.feature.workspace.domain.RemoteAgentConfigIdentityChangedException
+import com.bysqh.guru.feature.workspace.domain.model.RemoteConnection
+import com.bysqh.guru.feature.workspace.domain.repository.RemoteRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -128,8 +138,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import javax.inject.Inject
 import com.bysqh.guru.feature.agent.presentation.run.ExecutionBackendSwitchCoordinator
 import com.bysqh.guru.feature.agent.domain.provider.ProviderRequestConcurrencyLimiter
@@ -372,8 +384,10 @@ class SettingsViewModel @Inject constructor(
     private val modelMetadataService: ModelMetadataService,
     private val logSettingsRepository: LogSettingsRepository,
     private val themeSettingsRepository: ThemeSettingsRepository,
-    // [二开] 导航手势偏好（横移返回 / 预测性返回）
-    private val gestureSettingsRepository: com.bysqh.guru.feature.settings.data.repository.GestureSettingsRepository,
+    // Guru-only navigation gesture preferences.
+    private val gestureSettingsRepository: GestureSettingsRepository,
+    private val themePacks: ThemePackRepository,
+    private val pluginManager: PluginManager,
     private val backgroundSettingsRepository: BackgroundSettingsRepository,
     private val keepaliveSettingsRepository: KeepaliveSettingsRepository,
     private val screenOnSettingsRepository: ScreenOnSettingsRepository,
@@ -640,29 +654,32 @@ class SettingsViewModel @Inject constructor(
     private val _dynamicColorEnabled = MutableStateFlow(false)
     val dynamicColorEnabled: StateFlow<Boolean> = _dynamicColorEnabled.asStateFlow()
 
-    /** [二开] 横移返回手势（默认开启）。 */
+    /** Guru-only horizontal swipe-back navigation preference. */
     private val _swipeBackEnabled = MutableStateFlow(true)
     val swipeBackEnabled: StateFlow<Boolean> = _swipeBackEnabled.asStateFlow()
 
-    /** [二开] 预测性返回动画（默认开启）。 */
+    /** Guru-only predictive-back preference. */
     private val _predictiveBackEnabled = MutableStateFlow(true)
     val predictiveBackEnabled: StateFlow<Boolean> = _predictiveBackEnabled.asStateFlow()
 
-    /** [二开] 外观选项：强调色 / 色彩风格 / 界面样式 / 纯黑 / 界面缩放。 */
-    private val _accentColor = MutableStateFlow(com.bysqh.guru.core.theme.AccentColor.SYSTEM)
-    val accentColor: StateFlow<com.bysqh.guru.core.theme.AccentColor> = _accentColor.asStateFlow()
-
-    private val _paletteStyle = MutableStateFlow(com.bysqh.guru.core.theme.PaletteStyle.TONAL_SPOT)
-    val paletteStyle: StateFlow<com.bysqh.guru.core.theme.PaletteStyle> = _paletteStyle.asStateFlow()
-
-    private val _uiStyle = MutableStateFlow(com.bysqh.guru.core.theme.UiStyle.STANDARD)
-    val uiStyle: StateFlow<com.bysqh.guru.core.theme.UiStyle> = _uiStyle.asStateFlow()
-
+    /** Guru accent, palette, density, pure-black and Miuix preferences remain active with theme packs. */
+    private val _accentColor = MutableStateFlow(AccentColor.SYSTEM)
+    val accentColor: StateFlow<AccentColor> = _accentColor.asStateFlow()
+    private val _paletteStyle = MutableStateFlow(PaletteStyle.TONAL_SPOT)
+    val paletteStyle: StateFlow<PaletteStyle> = _paletteStyle.asStateFlow()
+    private val _uiStyle = MutableStateFlow(UiStyle.STANDARD)
+    val uiStyle: StateFlow<UiStyle> = _uiStyle.asStateFlow()
     private val _pureBlack = MutableStateFlow(false)
     val pureBlack: StateFlow<Boolean> = _pureBlack.asStateFlow()
-
-    private val _interfaceScale = MutableStateFlow(com.bysqh.guru.core.theme.AppearanceOptions.DEFAULT_SCALE)
+    private val _interfaceScale = MutableStateFlow(AppearanceOptions.DEFAULT_SCALE)
     val interfaceScale: StateFlow<Float> = _interfaceScale.asStateFlow()
+
+    internal val appearance = themePacks.appearanceFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppearanceConfiguration.Default)
+    internal val availableThemePacks = pluginManager.plugins
+        .map { installed -> installed.filter { it.isActive }.flatMap { it.content.themes }.sortedBy { it.spec.name } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    internal val themePacksLoaded = pluginManager.isLoaded
 
     /** 全局自定义背景图文件路径（null=未设置），供设置弹窗展示与预览。 */
     private val _backgroundImagePath = MutableStateFlow<String?>(null)
@@ -2710,44 +2727,78 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    /** [二开] 横移返回手势开关。 */
     fun setSwipeBackEnabled(enabled: Boolean) {
         viewModelScope.launch { gestureSettingsRepository.setSwipeBack(enabled) }
     }
 
-    /** [二开] 预测性返回动画开关。 */
     fun setPredictiveBackEnabled(enabled: Boolean) {
         viewModelScope.launch { gestureSettingsRepository.setPredictiveBack(enabled) }
     }
 
-    /** [二开] 强调色（强色调）：覆盖配色方案的主色。 */
-    fun setAccentColor(value: com.bysqh.guru.core.theme.AccentColor) {
+    fun setAccentColor(value: AccentColor) {
         viewModelScope.launch { themeSettingsRepository.setAccentColor(value) }
     }
 
-    /** [二开] 色彩风格：对整套配色做饱和度/色相变换。 */
-    fun setPaletteStyle(value: com.bysqh.guru.core.theme.PaletteStyle) {
+    fun setPaletteStyle(value: PaletteStyle) {
         viewModelScope.launch { themeSettingsRepository.setPaletteStyle(value) }
     }
 
-    /** [二开] 界面样式：标准 / Miuix。 */
-    fun setUiStyle(value: com.bysqh.guru.core.theme.UiStyle) {
+    fun setUiStyle(value: UiStyle) {
         viewModelScope.launch { themeSettingsRepository.setUiStyle(value) }
     }
 
-    /** [二开] 纯黑：深色模式下背景压到纯黑。 */
     fun setPureBlack(enabled: Boolean) {
         viewModelScope.launch { themeSettingsRepository.setPureBlack(enabled) }
     }
 
-    /** [二开] 界面缩放：整体字号缩放。 */
     fun setInterfaceScale(value: Float) {
         viewModelScope.launch { themeSettingsRepository.setInterfaceScale(value) }
+    }
+
+    internal fun loadThemePacks() {
+        viewModelScope.launch(Dispatchers.IO) { pluginManager.ensureLoaded() }
+    }
+
+    internal suspend fun applyThemePack(theme: PluginTheme, slots: Set<ThemePackSlot>): Boolean {
+        if (ThemePackSlot.BACKGROUND in slots) backgroundAlphaWriteJob?.cancelAndJoin()
+        return pluginManager.applyTheme(theme, slots)
+    }
+
+    internal suspend fun selectAppearancePreset(id: String): Boolean = updateThemeSource {
+        themeSettingsRepository.setThemePresetId(id)
+    }
+
+    internal suspend fun selectDynamicAppearance(): Boolean = updateThemeSource {
+        themeSettingsRepository.setDynamicColorEnabled(true)
+    }
+
+    internal suspend fun useBuiltInIcons(): Boolean = updateThemeSource { themePacks.useBuiltInIcons() }
+
+    internal suspend fun selectTerminalAppearance(id: String): Boolean = updateThemeSource {
+        terminalSettingsRepository.setThemeId(id)
+    }
+
+    internal suspend fun selectAppearanceBackground(usePersonal: Boolean): Boolean = updateThemeSource {
+        backgroundAlphaWriteJob?.cancelAndJoin()
+        themePacks.selectBackground(usePersonal)
+    }
+
+    internal suspend fun resetAppearanceSources(): Boolean = updateThemeSource {
+        backgroundAlphaWriteJob?.cancelAndJoin()
+        themePacks.resetSources()
+    }
+
+    private suspend fun updateThemeSource(update: suspend () -> Unit): Boolean = try {
+        update()
+        true
+    } catch (_: IOException) {
+        false
     }
 
     /** 选择新背景图（拷贝到私有目录后替换）。 */
     fun setBackgroundImage(uri: Uri, mime: String? = null) {
         viewModelScope.launch {
+            backgroundAlphaWriteJob?.cancelAndJoin()
             backgroundSettingsRepository.setBackgroundImage(uri, mime)
         }
     }
@@ -2755,6 +2806,7 @@ class SettingsViewModel @Inject constructor(
     /** 移除背景图。 */
     fun clearBackgroundImage() {
         viewModelScope.launch {
+            backgroundAlphaWriteJob?.cancelAndJoin()
             backgroundSettingsRepository.clearBackground()
         }
     }

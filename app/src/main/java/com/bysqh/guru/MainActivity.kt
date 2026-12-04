@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,6 +42,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +75,7 @@ import android.view.TextureView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -92,6 +95,8 @@ import com.bysqh.guru.core.theme.AIEditorTheme
 import com.bysqh.guru.core.theme.AppThemePreset
 import com.bysqh.guru.core.theme.LocalSystemDensity
 import com.bysqh.guru.core.ui.BetaWatermark
+import com.bysqh.guru.core.theme.ThemeIconSet
+import com.bysqh.guru.core.theme.ThemePackSlot
 import com.bysqh.guru.core.ui.EndModalDrawer
 import com.bysqh.guru.core.ui.ImageSource
 import com.bysqh.guru.core.ui.ImageViewerHost
@@ -118,6 +123,7 @@ import com.bysqh.guru.feature.agent.presentation.component.chatImageLoader
 import com.bysqh.guru.feature.agent.presentation.component.openSentAttachment
 import com.bysqh.guru.feature.agreement.presentation.AgreementGate
 import com.bysqh.guru.feature.editor.presentation.CodeEditorScreen
+import com.bysqh.guru.feature.editor.presentation.EditorEditSessionRegistry
 import com.bysqh.guru.feature.editor.presentation.EditorLeaveGuard
 import com.bysqh.guru.feature.browser.presentation.BrowserScreen
 import com.bysqh.guru.feature.git.presentation.GitViewModel
@@ -131,6 +137,7 @@ import com.bysqh.guru.feature.plugin.domain.PluginUiEntryKind
 import com.bysqh.guru.feature.plugin.domain.PluginUiSlots
 import com.bysqh.guru.feature.plugin.presentation.PluginEntryContext
 import com.bysqh.guru.feature.plugin.presentation.PluginPageHost
+import com.bysqh.guru.feature.plugin.presentation.PluginUiActionResult
 import com.bysqh.guru.feature.plugin.presentation.currentLanguageTag
 import com.bysqh.guru.feature.plugin.presentation.displayName
 import com.bysqh.guru.feature.plugin.presentation.drawer.AllToolsScreen
@@ -148,9 +155,9 @@ import com.bysqh.guru.feature.onboarding.presentation.OnboardingOverlay
 import com.bysqh.guru.feature.onboarding.presentation.OnboardingTargetRegistry
 import com.bysqh.guru.feature.settings.data.repository.KeepaliveSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.AppThemeMode
-import com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository
+import com.bysqh.guru.feature.settings.data.repository.AppearanceConfiguration
 import com.bysqh.guru.feature.settings.data.repository.ScreenOnSettingsRepository
-import com.bysqh.guru.feature.settings.data.repository.ThemeSettingsRepository
+import com.bysqh.guru.feature.settings.data.repository.ThemePackRepository
 import com.bysqh.guru.feature.settings.presentation.SettingsViewModel
 import com.bysqh.guru.feature.settings.presentation.FetchState
 import com.bysqh.guru.feature.settings.presentation.UpdateCheckUiState
@@ -172,12 +179,15 @@ import com.bysqh.guru.R
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -192,12 +202,14 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var backgroundSettings: BackgroundSettingsRepository
-    // [二开] MP4 壁纸：window 层 TextureView + MediaPlayer
+
+    @Inject
+    lateinit var themePacks: ThemePackRepository
+
     private var wallpaperView: TextureView? = null
     private var wallpaperPlayer: MediaPlayer? = null
     private var wallpaperSurface: Surface? = null
     private var wallpaperPath: String? = null
-
 
     /** 屏幕常亮开关：只在 App 前台约束屏幕，切后台由系统自动失效。 */
     @Inject
@@ -230,6 +242,10 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var browserManager: com.bysqh.guru.feature.agent.domain.tool.browser.BrowserManager
+
+    /** 编辑器插件动作的文本修改路由：按发起动作的编辑器会话回写。 */
+    @Inject
+    lateinit var editorEditSessions: EditorEditSessionRegistry
 
     private var lastStoppedElapsedMs: Long = 0L
     private val touchLockActiveFlow = MutableStateFlow(false)
@@ -320,11 +336,16 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 30) {
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         }
+        val decor = window.decorView
+        var appearanceReady = false
+        // 已选外观就绪前保留系统启动窗口，避免先绘制默认图标。
+        decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (appearanceReady) decor.viewTreeObserver.removeOnPreDrawListener(this)
+                return appearanceReady
+            }
+        })
         setContent {
-            val themeMode by themeSettings.themeModeFlow.collectAsStateWithLifecycle(initialValue = AppThemeMode.AUTO)
-            val themePresetId by themeSettings.themePresetIdFlow.collectAsStateWithLifecycle(initialValue = null)
-            val dynamicColor by themeSettings.dynamicColorFlow.collectAsStateWithLifecycle(initialValue = false)
-            // [二开] 外观选项：强调色 / 色彩风格 / 界面样式 / 纯黑 / 界面缩放
             val accentColor by themeSettings.accentColorFlow.collectAsStateWithLifecycle(
                 initialValue = com.bysqh.guru.core.theme.AccentColor.SYSTEM
             )
@@ -335,22 +356,50 @@ class MainActivity : ComponentActivity() {
                 initialValue = com.bysqh.guru.core.theme.UiStyle.STANDARD
             )
             val pureBlack by themeSettings.pureBlackFlow.collectAsStateWithLifecycle(initialValue = false)
-            // distinctUntilChanged：DataStore 首次发射与重读都会推同一个值，
-            // 不去重会让 LocalDensity 被重设一次，抽屉打开瞬间的阴影因此闪断。
-            val interfaceScale by remember {
-                themeSettings.interfaceScaleFlow.distinctUntilChanged()
-            }.collectAsStateWithLifecycle(
-                initialValue = com.bysqh.guru.core.theme.AppearanceOptions.DEFAULT_SCALE
-            )
+            val interfaceScale by remember { themeSettings.interfaceScaleFlow.distinctUntilChanged() }
+                .collectAsStateWithLifecycle(initialValue = com.bysqh.guru.core.theme.AppearanceOptions.DEFAULT_SCALE)
             val systemDarkTheme = isSystemInDarkTheme()
-            val darkTheme = when (themeMode) {
-                AppThemeMode.AUTO -> systemDarkTheme
-                AppThemeMode.DARK -> true
-                AppThemeMode.LIGHT -> false
+            val configuration = LocalConfiguration.current
+            val density = LocalDensity.current
+            val widthDp = configuration.screenWidthDp
+            val screenWidth = with(density) { widthDp.dp.roundToPx() }
+            val screenHeight = with(density) { configuration.screenHeightDp.dp.roundToPx() }
+            val prepared by produceState<PreparedAppearance?>(null, systemDarkTheme, widthDp) {
+                themePacks.appearanceFlow.catch { error ->
+                    if (error !is IOException) throw error
+                    com.bysqh.guru.core.util.FileLogger.w("MainActivity", "Cannot read appearance settings", error)
+                    emit(AppearanceConfiguration.Default)
+                }.collectLatest { settings ->
+                    val dark = when (settings.mode) {
+                        AppThemeMode.AUTO -> systemDarkTheme
+                        AppThemeMode.DARK -> true
+                        AppThemeMode.LIGHT -> false
+                    }
+                    val previous = value
+                    val sameIcons = previous != null && previous.dark == dark && previous.widthDp == widthDp &&
+                        previous.settings.selection.packs[ThemePackSlot.ICONS] == settings.selection.packs[ThemePackSlot.ICONS]
+                    val sameBackground = previous != null && previous.settings.backgroundPath == settings.backgroundPath &&
+                        (previous.settings.backgroundAlpha > 0f) == (settings.backgroundAlpha > 0f)
+                    val appearance = withContext(Dispatchers.IO) {
+                        PreparedAppearance(
+                            settings = settings,
+                            dark = dark,
+                            widthDp = widthDp,
+                            icons = if (sameIcons && previous != null) previous.icons
+                            else themePacks.startupIconSet(settings.selection, dark, widthDp),
+                            background = if (sameBackground && previous != null) previous.background
+                            else themePacks.startupBackground(settings)
+                        )
+                    }
+                    value = appearance
+                }
             }
+            val appearance = prepared ?: return@setContent
+            val darkTheme = appearance.dark
             val touchLockActive by touchLockActiveFlow.collectAsStateWithLifecycle()
             val view = LocalView.current
             SideEffect {
+                appearanceReady = true
                 currentDarkTheme = darkTheme
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = if (touchLockActive) false else !darkTheme
@@ -374,11 +423,10 @@ class MainActivity : ComponentActivity() {
 
             AIEditorTheme(
                 darkTheme = darkTheme,
-                preset = AppThemePreset.findById(themePresetId),
-                dynamicColor = dynamicColor,
-                // 必须 remember：AppearanceOptions 每次重组都是新实例，
-                // 直接内联会让主题里的 remember(appearance) 全部失效，配色与 Density
-                // 每帧重建，抽屉阴影与过渡动画随之闪断。
+                preset = AppThemePreset.findById(appearance.settings.presetId),
+                dynamicColor = appearance.settings.dynamicColor,
+                packedColors = appearance.settings.selection.packs[ThemePackSlot.APP]?.spec?.app,
+                icons = appearance.icons,
                 appearance = remember(accentColor, paletteStyle, uiStyle, pureBlack, interfaceScale) {
                     com.bysqh.guru.core.theme.AppearanceOptions(
                         accent = accentColor,
@@ -387,7 +435,8 @@ class MainActivity : ComponentActivity() {
                         pureBlack = pureBlack,
                         interfaceScale = interfaceScale
                     )
-                }
+                },
+                backgroundActive = appearance.settings.backgroundPath != null && appearance.settings.backgroundAlpha > 0f
             ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -395,17 +444,18 @@ class MainActivity : ComponentActivity() {
                 ) {
                     // 全局自定义背景图：叠加在所有页面内容之上（水印效果），透明度可调。
                     // 不拦截触摸事件；弹窗（Dialog 独立窗口）不受层级影响。
-                    val bgPath by backgroundSettings.imagePathFlow.collectAsStateWithLifecycle(initialValue = null)
-                    val bgAlpha by backgroundSettings.alphaFlow.collectAsStateWithLifecycle(initialValue = BackgroundSettingsRepository.DEFAULT_ALPHA)
+                    val bgPathSnapshot = appearance.settings.backgroundPath
+                    val bgAlpha = appearance.settings.backgroundAlpha
+                    val isPersonalBackground = bgPathSnapshot != null &&
+                        bgPathSnapshot == appearance.settings.personalBackgroundPath
                     val bgKind by backgroundSettings.kindFlow.collectAsStateWithLifecycle(
                         initialValue = BackgroundSettingsRepository.Kind.IMAGE
                     )
-                    val bgPathSnapshot = bgPath
                     Box(modifier = Modifier.fillMaxSize()) {
                         // [二开] MP4 / 动态照片由 window 层 TextureView 播放
-                        LaunchedEffect(bgPathSnapshot, bgKind, bgAlpha) {
+                        LaunchedEffect(bgPathSnapshot, bgKind, bgAlpha, isPersonalBackground) {
                             val videoPath = when {
-                                bgPathSnapshot == null || bgAlpha <= 0f -> null
+                                !isPersonalBackground || bgPathSnapshot == null || bgAlpha <= 0f -> null
                                 bgKind == BackgroundSettingsRepository.Kind.MP4 -> bgPathSnapshot
                                 bgKind == BackgroundSettingsRepository.Kind.MOTION_PHOTO ->
                                     withContext(Dispatchers.IO) {
@@ -425,6 +475,7 @@ class MainActivity : ComponentActivity() {
                                 agreementAccepted = agreementAccepted,
                                 restoreSavedSession = savedInstanceState?.getLong(KEY_PROCESS_INSTANCE_ID) == AIEditorApp.processInstanceId,
                                 touchLockActive = touchLockActive,
+                                editorEditSessions = editorEditSessions,
                                 onEnterTouchLock = { touchLockActiveFlow.value = true }
                             )
                             if (agreementAccepted && !touchLockActive) {
@@ -434,18 +485,18 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
-                        // [二开] 按类型分发：GIF 走动图，MP4/动态照片由 window 层播放，静态图走上游实现
-                        if (bgPathSnapshot != null && bgAlpha > 0f) {
-                            when (bgKind) {
-                                BackgroundSettingsRepository.Kind.GIF ->
-                                    GifBackgroundView(path = bgPathSnapshot, alpha = bgAlpha)
-                                BackgroundSettingsRepository.Kind.MP4,
-                                BackgroundSettingsRepository.Kind.MOTION_PHOTO -> Unit
-                                BackgroundSettingsRepository.Kind.IMAGE ->
-                                    BackgroundImageOverlay(path = bgPathSnapshot, imageAlpha = bgAlpha)
-                            }
+                        if (isPersonalBackground && bgPathSnapshot != null && bgAlpha > 0f && bgKind == BackgroundSettingsRepository.Kind.GIF) {
+                            GifBackgroundView(path = bgPathSnapshot, alpha = bgAlpha)
+                        } else if (!isPersonalBackground || bgKind == BackgroundSettingsRepository.Kind.IMAGE) {
+                            BackgroundImageOverlay(
+                                path = bgPathSnapshot,
+                                imageAlpha = bgAlpha,
+                                startupBitmap = appearance.background,
+                                width = screenWidth,
+                                height = screenHeight
+                            )
                         }
-                        // beta 包全局水印，置于最上层，不拦截触摸。
+                        // Keep Guru's full-screen beta watermark alongside the upstream title badge.
                         BetaWatermark()
                         if (touchLockActive) {
                             TouchLockOverlay(
@@ -719,6 +770,7 @@ fun AppNavigation(
     starPromptCoordinator: StarPromptCoordinator,
     agreementAccepted: Boolean,
     restoreSavedSession: Boolean,
+    editorEditSessions: EditorEditSessionRegistry,
     touchLockActive: Boolean = false,
     onEnterTouchLock: () -> Unit = {}
 ) {
@@ -1054,8 +1106,26 @@ fun AppNavigation(
             }
         }
     }
-    val showPluginActionResult: (String?) -> Unit = { message ->
-        if (!message.isNullOrBlank()) Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    val showPluginActionResult: (PluginEntryContext, PluginUiActionResult) -> Unit = { entryContext, result ->
+        if (!result.message.isNullOrBlank()) {
+            Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+        }
+        if (result.edits.isNotEmpty()) {
+            val message = when (editorEditSessions.apply(
+                entryContext.editorSessionId, entryContext.documentVersion, result.edits
+            )) {
+                EditorEditSessionRegistry.ApplyResult.APPLIED -> null
+                EditorEditSessionRegistry.ApplyResult.STALE -> R.string.plugin_action_stale_edits
+                EditorEditSessionRegistry.ApplyResult.INVALID -> R.string.plugin_action_invalid_edits
+                EditorEditSessionRegistry.ApplyResult.NO_SESSION -> R.string.plugin_action_no_editor
+            }
+            message?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+        }
+    }
+    val runPluginAction: (PluginUiEntry, PluginEntryContext) -> Unit = { entry, entryContext ->
+        pluginsViewModel.runUiAction(entry, entryContext) { result ->
+            showPluginActionResult(entryContext, result)
+        }
     }
     // 文件树/编辑器给的是当前执行环境的真实路径，插件直接交给 fs.* 即可。
     val runPluginEntry: (PluginUiEntry, PluginEntryContext) -> Unit = { entry, context ->
@@ -1073,7 +1143,7 @@ fun AppNavigation(
                 if (entry.confirm) {
                     pendingPluginAction = entry to actionContext
                 } else {
-                    pluginsViewModel.runUiAction(entry, actionContext, showPluginActionResult)
+                    runPluginAction(entry, actionContext)
                 }
             }
         }
@@ -1332,6 +1402,7 @@ fun AppNavigation(
                                     }
                                 },
                                 editorPluginEntries = editorPluginEntries,
+                                editorEditSessions = editorEditSessions,
                                 onEditorPluginEntry = { entry, entryContext ->
                                     runPluginEntry(entry, entryContext)
                                 },
@@ -1477,6 +1548,7 @@ fun AppNavigation(
                     onPluginEntry = { pluginEntry, entryContext ->
                         runPluginEntry(pluginEntry, entryContext)
                     },
+                    editSessions = editorEditSessions,
                     onBack = {
                         navController.popBackStack()
                         if (openDrawerOnBack && !expanded) scope.launch { drawerState.open() }
@@ -1697,7 +1769,7 @@ fun AppNavigation(
             confirmButton = {
                 TextButton(onClick = {
                     pendingPluginAction = null
-                    pluginsViewModel.runUiAction(entry, actionContext, showPluginActionResult)
+                    runPluginAction(entry, actionContext)
                 }) { Text(stringResource(R.string.common_confirm)) }
             },
             dismissButton = {
@@ -1930,20 +2002,26 @@ private val INSTALLABLE_APK_EXTS = setOf("apk", "apks", "xapk")
  * 全局背景图。单独成 composable，拖拽插件弹层时只有这一层跟随矩形重绘，
  * 不带动整棵导航树重组。
  */
+private data class PreparedAppearance(
+    val settings: AppearanceConfiguration,
+    val dark: Boolean,
+    val widthDp: Int,
+    val icons: ThemeIconSet,
+    val background: ImageBitmap?
+)
+
 @Composable
-private fun BackgroundImageOverlay(path: String?, imageAlpha: Float) {
+private fun BackgroundImageOverlay(path: String?, imageAlpha: Float, startupBitmap: ImageBitmap?, width: Int, height: Int) {
     val imagePath = path ?: return
     if (imageAlpha <= 0f) return
     val overlayState by PluginOverlayController.state.collectAsStateWithLifecycle()
     if (overlayState.suppressBackground) return
-    val screen = LocalView.current
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, imagePath) {
-        value = kotlinx.coroutines.withContext(Dispatchers.IO) {
-            decodeBackgroundBitmap(
-                imagePath,
-                screen.width.coerceAtLeast(1),
-                screen.height.coerceAtLeast(1)
-            )
+    val bitmap by key(imagePath) {
+        produceState(startupBitmap, width, height) {
+            val fullSize = withContext(Dispatchers.IO) {
+                decodeBackgroundBitmap(imagePath, width.coerceAtLeast(1), height.coerceAtLeast(1))
+            }
+            if (fullSize != null) value = fullSize
         }
     }
     bitmap?.let {

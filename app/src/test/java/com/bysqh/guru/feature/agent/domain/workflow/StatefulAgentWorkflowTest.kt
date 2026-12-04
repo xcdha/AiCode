@@ -159,7 +159,7 @@ class StatefulAgentWorkflowTest {
             """.trimIndent().toResponseBody()
             firstArg<Callback<ResponseBody>>().onResponse(call, Response.success(body))
         }
-        every { api.streamMessage(any(), any(), any(), any(), capture(requests)) } returns call
+        every { api.streamMessage(any(), any(), any(), any(), capture(requests), any()) } returns call
         val adapter = AnthropicAdapter(api).apply {
             providerId = "provider"
             apiKey = "test-key"
@@ -209,7 +209,7 @@ class StatefulAgentWorkflowTest {
         coEvery { hooks.executeDelegatedTool(any(), any(), any(), any(), any(), any()) } returns
             com.bysqh.guru.feature.agent.domain.tool.ToolResult.Error("remote failed", "REMOTE_FAILED")
         every { outputStore.process(any(), any(), any()) } answers { thirdArg() }
-        every { provider.completeStream(any(), any(), any(), any()) } returnsMany listOf(
+        every { provider.completeStream(any(), any(), any(), any(), any(), any()) } returnsMany listOf(
             flowOf(AIStreamChunk.Final(AIResponse("", toolCalls = listOf(ToolCall("call", "writeFile", emptyMap()))))),
             flowOf(AIStreamChunk.Final(AIResponse("done")))
         )
@@ -225,7 +225,7 @@ class StatefulAgentWorkflowTest {
     fun toolCycleKeepsStreamAndPersistedIdsAndCreatesNewIdForNextCall() = runTest {
         val requests = mutableListOf<List<AgentMessage>>()
         val toolCall = ToolCall("call", "readFile", emptyMap())
-        every { provider.completeStream(any(), capture(requests), any(), any()) } returnsMany listOf(
+        every { provider.completeStream(any(), capture(requests), any(), any(), any(), any()) } returnsMany listOf(
             flowOf(
                 AIStreamChunk.ReasoningDelta("thinking"),
                 AIStreamChunk.TextDelta("checking"),
@@ -275,7 +275,7 @@ class StatefulAgentWorkflowTest {
             permissionMode = com.bysqh.guru.feature.agent.domain.model.AgentMode.BUILD,
             persistence = persistence
         )
-        every { provider.completeStream(any(), any(), any(), any()) } returns flow {
+        every { provider.completeStream(any(), any(), any(), any(), any(), any()) } returns flow {
             emit(AIStreamChunk.Retrying(1, 3, RetryErrorInfo(RetryErrorKind.UNKNOWN)))
             now = 1_042L
             emit(AIStreamChunk.Final(AIResponse(
@@ -306,7 +306,7 @@ class StatefulAgentWorkflowTest {
             compactor.compactIfNeeded(any(), any(), any(), false, any(), any(), any(), any(), any(), any())
         } answers { compactedHistory(firstArg()) }
         val requests = mutableListOf<List<AgentMessage>>()
-        every { provider.completeStream(any(), capture(requests), any(), any(), any()) } returns
+        every { provider.completeStream(any(), capture(requests), any(), any(), any(), any()) } returns
             flowOf(AIStreamChunk.Final(AIResponse("done")))
 
         val events = collectEvents(turn)
@@ -357,7 +357,7 @@ class StatefulAgentWorkflowTest {
             compactor.compactIfNeeded(any(), any(), any(), true, any(), any(), any(), any(), any(), any())
         } answers { compactedHistory(firstArg()) }
         val requests = mutableListOf<List<AgentMessage>>()
-        every { provider.completeStream(any(), capture(requests), any(), any(), any()) } returnsMany listOf(
+        every { provider.completeStream(any(), capture(requests), any(), any(), any(), any()) } returnsMany listOf(
             firstReply,
             flowOf(AIStreamChunk.Final(AIResponse("done")))
         )
@@ -402,7 +402,7 @@ class StatefulAgentWorkflowTest {
 
     @Test
     fun retryAndKeySwitchKeepResponseIdWhileResettingAccumulatedContent() = runTest {
-        every { provider.completeStream(any(), any(), any(), any()) } returns flowOf(
+        every { provider.completeStream(any(), any(), any(), any(), any(), any()) } returns flowOf(
             AIStreamChunk.ReasoningDelta("old thinking"),
             AIStreamChunk.TextDelta("old text"),
             AIStreamChunk.Retrying(1, 3, RetryErrorInfo(RetryErrorKind.UNKNOWN)),
@@ -519,7 +519,7 @@ class StatefulAgentWorkflowTest {
     @Test
     fun cancellationDuringModelStreamPropagatesWithoutWorkflowFailureEvents() = runTest {
         val streamStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
-        every { provider.completeStream(any(), any(), any(), any()) } returns flow {
+        every { provider.completeStream(any(), any(), any(), any(), any(), any()) } returns flow {
             streamStarted.complete(Unit)
             kotlinx.coroutines.awaitCancellation()
         }
@@ -537,7 +537,7 @@ class StatefulAgentWorkflowTest {
 
     @Test
     fun interruptedResponsePersistsPartialTextAndReasoningWithStreamId() = runTest {
-        every { provider.completeStream(any(), any(), any(), any()) } returns flow {
+        every { provider.completeStream(any(), any(), any(), any(), any(), any()) } returns flow {
             emit(AIStreamChunk.ReasoningDelta("partial thinking"))
             emit(AIStreamChunk.TextDelta("partial text"))
             throw IllegalStateException("connection lost")
@@ -651,7 +651,7 @@ class StatefulAgentWorkflowTest {
     fun interruptedResponseUsesDirtyWindowTextAndReasoningForPartialPersistence() = runTest {
         var now = 1_000L
         every { SystemClock.elapsedRealtime() } answers { now }
-        every { provider.completeStream(any(), any(), any(), any()) } returns flow {
+        every { provider.completeStream(any(), any(), any(), any(), any(), any()) } returns flow {
             emit(AIStreamChunk.ReasoningDelta("partial thinking"))
             emit(AIStreamChunk.TextDelta("partial text"))
             now++
@@ -669,7 +669,7 @@ class StatefulAgentWorkflowTest {
 
     @Test
     fun interruptedReasoningOnlyResponsePersistsWithStreamId() = runTest {
-        every { provider.completeStream(any(), any(), any(), any()) } returns flow {
+        every { provider.completeStream(any(), any(), any(), any(), any(), any()) } returns flow {
             emit(AIStreamChunk.ReasoningDelta("partial thinking"))
             throw IllegalStateException("connection lost")
         }
@@ -729,7 +729,7 @@ class StatefulAgentWorkflowTest {
             "reason" to kotlinx.serialization.json.JsonPrimitive("ready")
         )
         val bashArgs = mapOf("command" to kotlinx.serialization.json.JsonPrimitive("ls"))
-        every { provider.completeStream(any(), any(), any(), any()) } returnsMany listOf(
+        every { provider.completeStream(any(), any(), any(), any(), any(), any()) } returnsMany listOf(
             flowOf(AIStreamChunk.Final(AIResponse("", toolCalls = listOf(ToolCall("c1", "planMode", exitArgs))))),
             flowOf(AIStreamChunk.Final(AIResponse("", toolCalls = listOf(ToolCall("c2", "Bash", bashArgs))))),
             flowOf(AIStreamChunk.Final(AIResponse("done")))
@@ -788,7 +788,7 @@ class StatefulAgentWorkflowTest {
             )
 
         val bashArgs = mapOf("command" to kotlinx.serialization.json.JsonPrimitive("ls"))
-        every { provider.completeStream(any(), any(), any(), any()) } returnsMany listOf(
+        every { provider.completeStream(any(), any(), any(), any(), any(), any()) } returnsMany listOf(
             flowOf(AIStreamChunk.Final(AIResponse("", toolCalls = listOf(ToolCall("c1", "Bash", bashArgs))))),
             flowOf(AIStreamChunk.Final(AIResponse("done")))
         )
@@ -866,7 +866,7 @@ class StatefulAgentWorkflowTest {
             "reason" to kotlinx.serialization.json.JsonPrimitive("ready")
         )
         val bashArgs = mapOf("command" to kotlinx.serialization.json.JsonPrimitive("ls"))
-        every { provider.completeStream(any(), any(), any(), any()) } returnsMany listOf(
+        every { provider.completeStream(any(), any(), any(), any(), any(), any()) } returnsMany listOf(
             flowOf(AIStreamChunk.Final(AIResponse("", toolCalls = listOf(ToolCall("c1", "planMode", enterArgs))))),
             flowOf(AIStreamChunk.Final(AIResponse("", toolCalls = listOf(ToolCall("c2", "planMode", exitArgs))))),
             flowOf(AIStreamChunk.Final(AIResponse("", toolCalls = listOf(ToolCall("c3", "Bash", bashArgs))))),

@@ -83,6 +83,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -97,6 +98,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bysqh.guru.core.theme.Radius
+import com.bysqh.guru.core.theme.ThemeIcon
 import com.bysqh.guru.core.theme.Spacing
 import com.bysqh.guru.core.theme.semanticColors
 import com.bysqh.guru.core.ui.FloatingSelectionBar
@@ -322,7 +324,8 @@ fun ChatDrawerContent(
                 stringResource(R.string.subagent_tab_sessions),
                 stringResource(R.string.drawer_tab_files)
             ),
-            onSelect = { selectedTab = it }
+            onSelect = { selectedTab = it },
+            selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
         )
 
         // 聊天记录搜索框放在 Tab 栏正下方，仅「会话」Tab 可见。
@@ -449,6 +452,7 @@ fun ChatDrawerContent(
             if (onNavigateToBrowser != null) {
                 SettingsRow(
                     icon = FeatherIcons.Globe,
+                    iconKey = "navigation.browser",
                     title = stringResource(R.string.browser_title),
                     onClick = onNavigateToBrowser
                 )
@@ -456,6 +460,7 @@ fun ChatDrawerContent(
             }
             SettingsRow(
                 icon = FeatherIcons.Settings,
+                iconKey = "navigation.settings",
                 title = stringResource(R.string.chat_settings),
                 onClick = onNavigateToSettings,
                 modifier = Modifier.onboardingTarget(OnboardingStep.ENTER_SETTINGS)
@@ -1006,9 +1011,9 @@ private fun ChatSearchField(
         query = query,
         onQueryChange = onQueryChange,
         placeholder = stringResource(R.string.chat_search_hint),
+        iconKey = "drawer.search",
         modifier = Modifier
             .fillMaxWidth()
-            // 失焦后复位闸门：抽屉下次展开时的自动聚焦会再次被拒绝。
             .onFocusChanged { if (!it.hasFocus) searchFocusAllowed = false }
             .focusProperties { canFocus = searchFocusAllowed }
             .pointerInput(Unit) {
@@ -1021,10 +1026,14 @@ private fun ChatSearchField(
                     }
                 }
             },
+        containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+            .compositeOver(MaterialTheme.semanticColors.cardSurface),
+        placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
         trailing = if (query.isEmpty()) null else {
             {
                 IconButton(onClick = onClear, modifier = Modifier.size(24.dp)) {
-                    Icon(
+                    ThemeIcon(
+                        key = "drawer.clearSearch",
                         imageVector = FeatherIcons.X,
                         contentDescription = stringResource(R.string.chat_search_clear),
                         modifier = Modifier.size(16.dp),
@@ -1266,7 +1275,8 @@ private fun FileBrowserTab(
                 onClick = { localFolderLauncher.launch(null) },
                 modifier = Modifier.size(32.dp)
             ) {
-                Icon(
+                ThemeIcon(
+                    key = "drawer.addFolder",
                     imageVector = FeatherIcons.Plus,
                     contentDescription = stringResource(R.string.file_browser_add_folder),
                     modifier = Modifier.size(16.dp),
@@ -1277,7 +1287,8 @@ private fun FileBrowserTab(
                 onClick = onRefresh,
                 modifier = Modifier.size(32.dp)
             ) {
-                Icon(
+                ThemeIcon(
+                    key = "drawer.refreshFiles",
                     imageVector = FeatherIcons.RefreshCw,
                     contentDescription = stringResource(R.string.file_browser_refresh),
                     modifier = Modifier.size(16.dp),

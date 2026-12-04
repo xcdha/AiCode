@@ -962,7 +962,10 @@ test('definePlugin supports backend.invoke dispatch and sdk.workspaces host call
       assert.equal(hostReq.type, FrameType.REQ);
       assert.equal(hostReq.meta.method, expected.method);
       assert.deepEqual(hostReq.meta.params, expected.params);
-      client.send({ type: FrameType.RESP, streamId: hostReq.streamId, meta: { result: { ok: true } } });
+      const hostResult = expected.method === 'host.workflows.readAttachment'
+        ? { data: 'AQID', offset: 4, size: 3, eof: true }
+        : { ok: true };
+      client.send({ type: FrameType.RESP, streamId: hostReq.streamId, meta: { result: hostResult } });
     }
 
     const syncResp = await client.nextFrame();
@@ -988,11 +991,12 @@ test('shared complete manifest fixtures validate against the real schema and API
   const { checkFixtures, validateManifest } = require('../../schema/check-manifests.cjs');
   const { fixtures, errors } = checkFixtures();
   assert.deepEqual(errors, []);
-  const base = fixtures.validManifests[0];
-  for (const range of ['^1.0.0', '~1.0.0', '>=1.0.0 <2.0.0', '1.0.0', '=1.0.0']) {
+  const base = fixtures.validManifests.find((manifest) => manifest.id === 'community.three-axis');
+  assert.ok(base, 'complete backend manifest fixture must exist');
+  for (const range of ['^1.0.0', '~1.1.0', '>=1.0.0 <2.0.0', '1.1.0', '=1.1.0']) {
     assert.deepEqual(validateManifest({ ...base, engines: { pluginApi: range } }), []);
   }
-  for (const range of ['^2.0.0', '^0.1.1', '^0.2.0', '~2.0.0', '>=2.0.0', '2.x', '*']) {
+  for (const range of ['~1.0.0', '1.0.0', '=1.0.0', '^2.0.0', '^0.1.1', '^0.2.0', '~2.0.0', '>=2.0.0', '2.x', '*']) {
     assert.notEqual(validateManifest({ ...base, engines: { pluginApi: range } }).length, 0, range);
   }
   const backend = base.contributes.executionBackends[0];
@@ -1443,7 +1447,23 @@ test('definePlugin supports sessions.invoke dispatch and sdk.sessions host calls
           const r7 = await sdk.sessions.setError(args.sourceId);
           const r8 = await sdk.sessions.setThinking(args.sourceId, 's-1', true, 'working');
           const r9 = await sdk.sessions.setThinking(args.sourceId, 's-1', false);
-          return { r1, r2, r3, r4, r5, r6, r7, r8, r9 };
+          const r10 = await sdk.sessions.requestQuestion({
+            sessionId: 'demo.remote|s-1', requestId: 'question-1', timeoutMs: 5000,
+            questions: [{ question: 'Continue?', options: [{ label: 'Yes' }, { label: 'No' }] }]
+          });
+          const r11 = await sdk.sessions.cancelQuestion({ sessionId: 'demo.remote|s-1', requestId: 'question-1' });
+          const r12 = await sdk.workflows.readAttachment('attachment-1', 'turn-1', { offset: 4, maxBytes: 1024 });
+          return { r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12 };
+        },
+        'sessions.readAttachment': async (args) => ({
+          attachmentId: args.attachmentId, offset: args.offset ?? 0, data: 'AQID', size: 3, eof: true
+        }),
+        'sessions.watchMessages': async function* (args) {
+          yield {
+            type: 'upsert',
+            message: { id: 'watch-m1', role: 'assistant', blocks: [{ type: 'text', text: 'watch update' }] },
+            cursor: args.afterCursor ?? { sequence: 1 }
+          };
         }
       }
     });
@@ -1565,6 +1585,21 @@ test('definePlugin supports sessions.invoke dispatch and sdk.sessions host calls
       {
         method: 'host.sessions.setThinking',
         params: { sourceId: 'src-1', sessionId: 's-1', visible: false }
+      },
+      {
+        method: 'host.sessions.requestQuestion',
+        params: {
+          sessionId: 'demo.remote|s-1', requestId: 'question-1', timeoutMs: 5000,
+          questions: [{ question: 'Continue?', options: [{ label: 'Yes' }, { label: 'No' }] }]
+        }
+      },
+      {
+        method: 'host.sessions.cancelQuestion',
+        params: { sessionId: 'demo.remote|s-1', requestId: 'question-1' }
+      },
+      {
+        method: 'host.workflows.readAttachment',
+        params: { attachmentId: 'attachment-1', turnId: 'turn-1', offset: 4, maxBytes: 1024 }
       }
     ];
 
@@ -1573,7 +1608,10 @@ test('definePlugin supports sessions.invoke dispatch and sdk.sessions host calls
       assert.equal(hostReq.type, FrameType.REQ);
       assert.equal(hostReq.meta.method, expected.method);
       assert.deepEqual(hostReq.meta.params, expected.params);
-      client.send({ type: FrameType.RESP, streamId: hostReq.streamId, meta: { result: { ok: true } } });
+      const hostResult = expected.method === 'host.workflows.readAttachment'
+        ? { data: 'AQID', offset: 4, size: 3, eof: true }
+        : { ok: true };
+      client.send({ type: FrameType.RESP, streamId: hostReq.streamId, meta: { result: hostResult } });
     }
 
     const syncResp = await client.nextFrame();
@@ -1588,8 +1626,38 @@ test('definePlugin supports sessions.invoke dispatch and sdk.sessions host calls
       r6: { ok: true },
       r7: { ok: true },
       r8: { ok: true },
-      r9: { ok: true }
+      r9: { ok: true },
+      r10: { ok: true },
+      r11: { ok: true },
+      r12: { data: 'AQID', offset: 4, size: 3, eof: true }
     });
+
+    client.send({ type: FrameType.REQ, streamId: 10, meta: {
+      method: 'sessions.invoke',
+      params: { handler: 'sessions.readAttachment', args: {
+        sourceId: 'src-1', sourceKey: 'demo.remote', sessionId: 's-1', messageId: 'm1', attachmentId: 'file-1'
+      } }
+    } });
+    const readAttachmentResp = await client.nextFrame();
+    assert.equal(readAttachmentResp.type, FrameType.RESP);
+    assert.deepEqual(readAttachmentResp.meta.result, { attachmentId: 'file-1', offset: 0, data: 'AQID', size: 3, eof: true });
+
+    client.send({ type: FrameType.REQ, streamId: 11, meta: {
+      method: 'sessions.invoke',
+      params: { handler: 'sessions.watchMessages', args: {
+        sourceId: 'src-1', sourceKey: 'demo.remote', sessionId: 's-1', afterCursor: { sequence: 7 }
+      } }
+    } });
+    const watchChunk = await client.nextFrame();
+    assert.equal(watchChunk.type, FrameType.STREAM_DATA);
+    assert.deepEqual(watchChunk.meta, {
+      type: 'upsert',
+      message: { id: 'watch-m1', role: 'assistant', blocks: [{ type: 'text', text: 'watch update' }] },
+      cursor: { sequence: 7 }
+    });
+    const watchEnd = await client.nextFrame();
+    assert.equal(watchEnd.type, FrameType.STREAM_END);
+    assert.deepEqual(watchEnd.meta, { ok: true });
 
     client.close();
     child.stdin.end();

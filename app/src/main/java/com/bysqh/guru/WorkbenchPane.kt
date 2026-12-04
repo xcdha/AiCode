@@ -11,6 +11,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.bysqh.guru.feature.credentials.presentation.CredentialViewModel
 import com.bysqh.guru.feature.credentials.presentation.component.CredentialScreen
 import com.bysqh.guru.feature.editor.presentation.CodeEditorScreen
+import com.bysqh.guru.feature.editor.presentation.EditorEditSessionRegistry
 import com.bysqh.guru.feature.editor.presentation.EditorLeaveGuard
 import com.bysqh.guru.feature.browser.presentation.BrowserScreen
 import com.bysqh.guru.feature.browser.presentation.BrowserViewModel
@@ -46,6 +47,7 @@ internal fun WorkbenchPaneContent(
     pluginPage: PluginPage?,
     pluginPageContext: () -> PluginEntryContext,
     editorPluginEntries: List<PluginUiEntry>,
+    editorEditSessions: EditorEditSessionRegistry,
     pluginLanguageTag: String,
     pluginsViewModel: PluginsViewModel,
     onEditorPluginEntry: (PluginUiEntry, PluginEntryContext) -> Unit,
@@ -66,7 +68,8 @@ internal fun WorkbenchPaneContent(
                 leaveGuard = editorLeaveGuard,
                 pluginEntries = editorPluginEntries,
                 pluginLanguageTag = pluginLanguageTag,
-                onPluginEntry = onEditorPluginEntry
+                onPluginEntry = onEditorPluginEntry,
+                editSessions = editorEditSessions
             )
 
             WorkbenchPaneKind.TERMINAL -> {
