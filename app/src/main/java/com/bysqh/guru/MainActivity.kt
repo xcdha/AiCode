@@ -2,7 +2,11 @@ package com.bysqh.guru
 
 import android.os.Build
 import android.os.Bundle
+import android.graphics.SurfaceTexture
+import android.media.MediaPlayer
 import android.os.SystemClock
+import android.view.Surface
+import android.view.TextureView
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewTreeObserver
@@ -183,6 +187,12 @@ import com.bysqh.guru.R
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    /** MP4 背景：window 层 TextureView + MediaPlayer，盖在 Compose 内容之上但触摸穿透。 */
+    private var wallpaperView: TextureView? = null
+    private var wallpaperPlayer: MediaPlayer? = null
+    private var wallpaperSurface: Surface? = null
+    private var wallpaperPath: String? = null
+
     /** 用于冷启动时在前台恢复常驻保活通知（App.onCreate 的启动可能被后台 FGS 限制挡掉）。 */
     @Inject
     lateinit var keepaliveSettings: KeepaliveSettingsRepository
@@ -193,6 +203,10 @@ class MainActivity : ComponentActivity() {
     /** 外观选项（强调色 / 色彩风格 / 界面样式 / 纯黑 / 界面缩放）的持久化来源。 */
     @Inject
     lateinit var themeSettings: ThemeSettingsRepository
+
+    /** 背景种类（图片 / GIF / MP4 / 动态照片）：MP4 要交给 window 层 TextureView 播。 */
+    @Inject
+    lateinit var backgroundSettings: com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository
 
     /** 屏幕常亮开关：只在 App 前台约束屏幕，切后台由系统自动失效。 */
     @Inject
@@ -431,7 +445,30 @@ class MainActivity : ComponentActivity() {
                 ) {
                     // 全局自定义背景图：叠加在所有页面内容之上（水印效果），透明度可调。
                     // 不拦截触摸事件；弹窗（Dialog 独立窗口）不受层级影响。
+                    val bgPathSnapshot = appearance.settings.backgroundPath
+                    val bgAlpha = appearance.settings.backgroundAlpha
+                    val isPersonalBackground = bgPathSnapshot != null &&
+                        bgPathSnapshot == appearance.settings.personalBackgroundPath
+                    val bgKind by backgroundSettings.kindFlow.collectAsStateWithLifecycle(
+                        initialValue = com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.IMAGE
+                    )
                     Box(modifier = Modifier.fillMaxSize()) {
+                        // MP4 / 动态照片由 window 层 TextureView 播放：静态图走下面的
+                        // BackgroundImageOverlay，视频不能走 Compose 层（会盖住点击）。
+                        LaunchedEffect(bgPathSnapshot, bgKind, bgAlpha, isPersonalBackground) {
+                            val videoPath = when {
+                                !isPersonalBackground || bgPathSnapshot == null || bgAlpha <= 0f -> null
+                                bgKind == com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.MP4 ->
+                                    bgPathSnapshot
+                                bgKind == com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.MOTION_PHOTO ->
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository
+                                            .extractMotionPhotoVideo(java.io.File(bgPathSnapshot), cacheDir)
+                                    }?.absolutePath
+                                else -> null
+                            }
+                            setWallpaperVideo(videoPath, bgAlpha)
+                        }
                         AgreementGate(repository = agreementRepository) { agreementAccepted ->
                             AppNavigation(
                                 onboardingRepository = onboardingRepository,
@@ -449,13 +486,18 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
-                        BackgroundImageOverlay(
-                            path = appearance.settings.backgroundPath,
-                            imageAlpha = appearance.settings.backgroundAlpha,
-                            startupBitmap = appearance.background,
-                            width = screenWidth,
-                            height = screenHeight
-                        )
+                        // 视频背景已由 window 层 TextureView 播，Compose 层不再解码同一路径。
+                        if (bgKind != com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.MP4 &&
+                            bgKind != com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.MOTION_PHOTO
+                        ) {
+                            BackgroundImageOverlay(
+                                path = bgPathSnapshot,
+                                imageAlpha = bgAlpha,
+                                startupBitmap = appearance.background,
+                                width = screenWidth,
+                                height = screenHeight
+                            )
+                        }
                         if (touchLockActive) {
                             TouchLockOverlay(
                                 onUnlock = { touchLockActiveFlow.value = false }
@@ -597,9 +639,121 @@ class MainActivity : ComponentActivity() {
         )
         browserManager.detachHiddenHost()
         PluginWebViewCache.clear()
+        releaseWallpaper()
         super.onDestroy()
     }
 
+    /**
+     * MP4 / 动态照片背景：window 层 TextureView + MediaPlayer。
+     *
+     * 为什么不用 Compose 的 AndroidView：它内部强制加 pointerInteropFilter 建立命中区域，
+     * 盖在界面上时命中测试优先命中它，下层界面收不到点击。window 层的 TextureView 不进
+     * Compose 命中测试；并且用 [WallpaperTextureView] 在 dispatchTouchEvent 阶段直接返回
+     * false，事件原封不动交给下层的 ComposeView，于是背景盖在最上层也不会让界面失去响应。
+     *
+     * 纹理销毁时返回 false，自己持有 SurfaceTexture：抽屉开关不会拆掉画面。
+     */
+    private fun setWallpaperVideo(path: String?, alpha: Float) {
+        if (path == null) {
+            if (wallpaperPath != null || wallpaperView != null) releaseWallpaper()
+            return
+        }
+        wallpaperView?.alpha = alpha
+        if (path == wallpaperPath && wallpaperView != null) return
+        wallpaperPath = path
+        val content = findViewById<android.view.ViewGroup>(android.R.id.content) ?: return
+        val view = wallpaperView ?: WallpaperTextureView(this).also { tv ->
+            tv.isOpaque = false
+            tv.isClickable = false
+            tv.isFocusable = false
+            tv.isFocusableInTouchMode = false
+            tv.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(
+                    surfaceTexture: SurfaceTexture,
+                    width: Int,
+                    height: Int
+                ) {
+                    wallpaperSurface?.release()
+                    wallpaperSurface = Surface(surfaceTexture)
+                    startWallpaperPlayer()
+                }
+
+                override fun onSurfaceTextureSizeChanged(
+                    surfaceTexture: SurfaceTexture,
+                    width: Int,
+                    height: Int
+                ) = Unit
+
+                override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean = false
+
+                override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
+            }
+            wallpaperView = tv
+            // 插到 content 最上层：与静态图 / 动图一样盖在界面之上。
+            // 触摸靠 dispatchTouchEvent 返回 false 穿透到下层界面。
+            content.addView(
+                tv,
+                android.widget.FrameLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        view.alpha = alpha
+        if (view.isAvailable) startWallpaperPlayer()
+    }
+
+    private fun startWallpaperPlayer() {
+        val path = wallpaperPath ?: return
+        val surface = wallpaperSurface ?: return
+        wallpaperPlayer?.let { player ->
+            runCatching {
+                player.stop()
+                player.release()
+            }
+        }
+        val player = MediaPlayer()
+        wallpaperPlayer = player
+        runCatching {
+            player.setDataSource(path)
+            player.setSurface(surface)
+            player.isLooping = true
+            player.setVolume(0f, 0f)
+            player.setOnPreparedListener { it.start() }
+            player.setOnErrorListener { _, _, _ -> true }
+            player.prepareAsync()
+        }
+    }
+
+    private fun releaseWallpaper() {
+        wallpaperPlayer?.let { player ->
+            runCatching {
+                player.stop()
+                player.release()
+            }
+        }
+        wallpaperPlayer = null
+        wallpaperSurface?.release()
+        wallpaperSurface = null
+        wallpaperView?.let { view ->
+            view.surfaceTexture?.release()
+            (view.parent as? android.view.ViewGroup)?.removeView(view)
+        }
+        wallpaperView = null
+        wallpaperPath = null
+    }
+
+}
+
+/**
+ * MP4 背景的承载 View。
+ *
+ * 只在 onTouchEvent 里返回 false 不够——TextureView 仍会被当作可命中的子 View，
+ * 部分 ROM 上整屏就此失去响应。这里在 dispatchTouchEvent 阶段直接拒绝，
+ * 保证父容器把事件继续分发给下面的 ComposeView。
+ */
+private class WallpaperTextureView(context: android.content.Context) : TextureView(context) {
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean = false
 }
 
 /** 大屏右栏默认占宽比，以及拖拽分栏的上下限——两边都至少留 30% 宽度。 */
