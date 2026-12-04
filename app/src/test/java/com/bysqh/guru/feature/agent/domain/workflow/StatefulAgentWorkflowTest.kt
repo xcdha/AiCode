@@ -443,7 +443,7 @@ class StatefulAgentWorkflowTest {
         )
         val requests = mutableListOf<List<AgentMessage>>()
         var attempt = 0
-        every { provider.completeStream(any(), capture(requests), any(), any()) } answers {
+        every { provider.completeStream(any(), capture(requests), any(), any(), any(), any()) } answers {
             attempt++
             if (attempt == 1) {
                 flow { throw ThinkingSignatureInvalidException("user-2", "raw body", "signature invalid", IllegalStateException("HTTP 400")) }
@@ -486,7 +486,7 @@ class StatefulAgentWorkflowTest {
     @Test
     fun thinkingSignatureRecoveryStopsWhenSnapshotPersistenceFails() = runTest {
         val requests = mutableListOf<List<AgentMessage>>()
-        every { provider.completeStream(any(), capture(requests), any(), any()) } returns flow {
+        every { provider.completeStream(any(), capture(requests), any(), any(), any(), any()) } returns flow {
             throw ThinkingSignatureInvalidException("user", "raw body", "signature invalid")
         }
         coEvery { messagePersistence.clearThinkingSnapshots("session", any()) } throws IllegalStateException("database write failed")

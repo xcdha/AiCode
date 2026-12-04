@@ -127,6 +127,7 @@ class AgentRunManagerSlashCommandTest {
     fun setUp() {
         every { context.getSystemService(Context.POWER_SERVICE) } returns powerManager
         every { powerManager.newWakeLock(any(), any()) } returns wakeLock
+        every { subAgentEventBus.activeSubSessionIds } returns MutableStateFlow<Set<String>>(emptySet())
         every { context.getString(R.string.slash_command_compress_desc) } returns "压缩上下文"
         every { context.getString(R.string.slash_command_usage_desc) } returns "查看用量"
         every { context.getString(R.string.slash_command_init_desc) } returns "初始化规则"

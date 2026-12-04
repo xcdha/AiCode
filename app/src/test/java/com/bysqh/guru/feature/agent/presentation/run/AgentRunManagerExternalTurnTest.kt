@@ -109,6 +109,7 @@ class AgentRunManagerExternalTurnTest {
     fun setUp() {
         every { context.getSystemService(Context.POWER_SERVICE) } returns powerManager
         every { powerManager.newWakeLock(any(), any()) } returns wakeLock
+        every { subAgentEventBus.activeSubSessionIds } returns MutableStateFlow<Set<String>>(emptySet())
         every { toolRegistry.getAvailableTools() } returns emptyList()
         every { defaultWorkflow.executeEvents(any(), any(), any()) } returns emptyFlow()
 
