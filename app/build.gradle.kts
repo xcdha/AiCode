@@ -280,6 +280,14 @@ android {
         unitTests.isReturnDefaultValues = true
         // Robolectric（迁移测试）需要真实 Android resources
         unitTests.isIncludeAndroidResources = true
+        // 测试 JVM 默认堆只有 512 MB。全套 2565 个用例含 Robolectric（加载 Android
+        // resources + 70 档 Room schema）时会在插件相关用例里 OOM：
+        // PluginWorkspaceHostServiceTest / PluginWorkspaceRegistryTest /
+        // DelegatingTerminalSessionProviderTest 报 java.lang.OutOfMemoryError。
+        // Gradle daemon 占 7g，16 GB runner 下单给测试 JVM 2g 仍有余量。
+        unitTests.all {
+            it.maxHeapSize = "2g"
+        }
     }
 
     // 迁移测试（MigrationTestHelper）在 Robolectric 下从合并后的 assets 读 Room 导出的 schema，
