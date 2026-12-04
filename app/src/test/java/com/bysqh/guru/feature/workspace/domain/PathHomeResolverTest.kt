@@ -95,20 +95,20 @@ class PathHomeResolverTest {
         assertEquals("/root", resolver.home())
     }
 
-    // ---------- aicodeRoot()：执行环境 AI 配置根 ----------
+    // ---------- aicodeRoot()：执行环境 AI 配置根（本机构建下落在 .guru） ----------
 
     @Test
     fun aicodeRoot_localMode() {
         val resolver = newResolver(ExecutionMode.LOCAL_PROOT)
         resolver.containerHome = "/root"
-        assertEquals("/root/.aicode", resolver.aicodeRoot())
+        assertEquals("/root/.guru", resolver.aicodeRoot())
     }
 
     @Test
     fun aicodeRoot_remoteMode_usesRemoteHome() {
         val resolver = newResolver(ExecutionMode.REMOTE_SSH)
         every { remoteSshConnection.remoteHome } returns "/home/dev/"
-        assertEquals("/home/dev/.aicode", resolver.aicodeRoot())
+        assertEquals("/home/dev/.guru", resolver.aicodeRoot())
     }
 
     // ---------- expandHome()：~ 展开 ----------
