@@ -962,10 +962,7 @@ test('definePlugin supports backend.invoke dispatch and sdk.workspaces host call
       assert.equal(hostReq.type, FrameType.REQ);
       assert.equal(hostReq.meta.method, expected.method);
       assert.deepEqual(hostReq.meta.params, expected.params);
-      const hostResult = expected.method === 'host.workflows.readAttachment'
-        ? { data: 'AQID', offset: 4, size: 3, eof: true }
-        : { ok: true };
-      client.send({ type: FrameType.RESP, streamId: hostReq.streamId, meta: { result: hostResult } });
+      client.send({ type: FrameType.RESP, streamId: hostReq.streamId, meta: { result: { ok: true } } });
     }
 
     const syncResp = await client.nextFrame();
