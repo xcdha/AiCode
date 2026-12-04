@@ -85,6 +85,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.bysqh.guru.core.theme.AIEditorTheme
 import com.bysqh.guru.core.theme.AppThemePreset
+import com.bysqh.guru.core.theme.AppearanceOptions
 import com.bysqh.guru.core.theme.ThemeIconSet
 import com.bysqh.guru.core.theme.ThemePackSlot
 import com.bysqh.guru.core.ui.EndModalDrawer
@@ -148,6 +149,7 @@ import com.bysqh.guru.feature.settings.data.repository.AppThemeMode
 import com.bysqh.guru.feature.settings.data.repository.AppearanceConfiguration
 import com.bysqh.guru.feature.settings.data.repository.ScreenOnSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.ThemePackRepository
+import com.bysqh.guru.feature.settings.data.repository.ThemeSettingsRepository
 import com.bysqh.guru.feature.settings.presentation.SettingsViewModel
 import com.bysqh.guru.feature.settings.presentation.FetchState
 import com.bysqh.guru.feature.settings.presentation.UpdateCheckUiState
@@ -187,6 +189,10 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var themePacks: ThemePackRepository
+
+    /** 外观选项（强调色 / 色彩风格 / 界面样式 / 纯黑 / 界面缩放）的持久化来源。 */
+    @Inject
+    lateinit var themeSettings: ThemeSettingsRepository
 
     /** 屏幕常亮开关：只在 App 前台约束屏幕，切后台由系统自动失效。 */
     @Inject
@@ -386,12 +392,38 @@ class MainActivity : ComponentActivity() {
                 browserManager.setAppDarkTheme(darkTheme)
             }
 
+            // 外观选项：与 ThemeSettingsRepository 的 DataStore 实时同步，改设置立刻重建配色与字号。
+            val accentColor by themeSettings.accentColorFlow.collectAsStateWithLifecycle(
+                initialValue = com.bysqh.guru.core.theme.AccentColor.SYSTEM
+            )
+            val paletteStyle by themeSettings.paletteStyleFlow.collectAsStateWithLifecycle(
+                initialValue = com.bysqh.guru.core.theme.PaletteStyle.TONAL_SPOT
+            )
+            val uiStyle by themeSettings.uiStyleFlow.collectAsStateWithLifecycle(
+                initialValue = com.bysqh.guru.core.theme.UiStyle.STANDARD
+            )
+            val pureBlack by themeSettings.pureBlackFlow.collectAsStateWithLifecycle(initialValue = false)
+            val interfaceScale by themeSettings.interfaceScaleFlow.collectAsStateWithLifecycle(
+                initialValue = AppearanceOptions.DEFAULT_SCALE
+            )
+
             AIEditorTheme(
                 darkTheme = darkTheme,
                 preset = AppThemePreset.findById(appearance.settings.presetId),
                 dynamicColor = appearance.settings.dynamicColor,
                 packedColors = appearance.settings.selection.packs[ThemePackSlot.APP]?.spec?.app,
-                icons = appearance.icons
+                icons = appearance.icons,
+                appearance = remember(accentColor, paletteStyle, uiStyle, pureBlack, interfaceScale) {
+                    AppearanceOptions(
+                        accent = accentColor,
+                        paletteStyle = paletteStyle,
+                        uiStyle = uiStyle,
+                        pureBlack = pureBlack,
+                        interfaceScale = interfaceScale
+                    )
+                },
+                backgroundActive = appearance.settings.backgroundPath != null &&
+                    appearance.settings.backgroundAlpha > 0f
             ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),

@@ -114,7 +114,11 @@ import com.bysqh.guru.feature.settings.domain.service.ProviderDashboardRunner
 import com.bysqh.guru.feature.settings.domain.model.ProviderType
 import com.bysqh.guru.feature.settings.domain.model.ProxyType
 import com.bysqh.guru.R
+import com.bysqh.guru.core.theme.AccentColor
+import com.bysqh.guru.core.theme.AppearanceOptions
+import com.bysqh.guru.core.theme.PaletteStyle
 import com.bysqh.guru.core.theme.ThemePackSlot
+import com.bysqh.guru.core.theme.UiStyle
 import com.bysqh.guru.feature.plugin.domain.PluginManager
 import com.bysqh.guru.feature.plugin.domain.PluginTheme
 import com.bysqh.guru.feature.settings.domain.repository.AIProviderRepository
@@ -646,6 +650,23 @@ class SettingsViewModel @Inject constructor(
     private val _dynamicColorEnabled = MutableStateFlow(false)
     val dynamicColorEnabled: StateFlow<Boolean> = _dynamicColorEnabled.asStateFlow()
 
+    // 外观页的可调项：强调色 / 色彩风格 / 界面样式 / 纯黑 / 界面缩放。
+    // 这些值由 ThemeSettingsRepository 持久化，汇总成 AppearanceOptions 交给 AIEditorTheme 变换配色。
+    private val _accentColor = MutableStateFlow(AccentColor.SYSTEM)
+    val accentColor: StateFlow<AccentColor> = _accentColor.asStateFlow()
+
+    private val _paletteStyle = MutableStateFlow(PaletteStyle.TONAL_SPOT)
+    val paletteStyle: StateFlow<PaletteStyle> = _paletteStyle.asStateFlow()
+
+    private val _uiStyle = MutableStateFlow(UiStyle.STANDARD)
+    val uiStyle: StateFlow<UiStyle> = _uiStyle.asStateFlow()
+
+    private val _pureBlack = MutableStateFlow(false)
+    val pureBlack: StateFlow<Boolean> = _pureBlack.asStateFlow()
+
+    private val _interfaceScale = MutableStateFlow(AppearanceOptions.DEFAULT_SCALE)
+    val interfaceScale: StateFlow<Float> = _interfaceScale.asStateFlow()
+
     internal val appearance = themePacks.appearanceFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppearanceConfiguration.Default)
     internal val availableThemePacks = pluginManager.plugins
@@ -1117,6 +1138,12 @@ class SettingsViewModel @Inject constructor(
                     _dynamicColorEnabled.value = it
                 }
             }
+
+            launch { themeSettingsRepository.accentColorFlow.collectLatest { _accentColor.value = it } }
+            launch { themeSettingsRepository.paletteStyleFlow.collectLatest { _paletteStyle.value = it } }
+            launch { themeSettingsRepository.uiStyleFlow.collectLatest { _uiStyle.value = it } }
+            launch { themeSettingsRepository.pureBlackFlow.collectLatest { _pureBlack.value = it } }
+            launch { themeSettingsRepository.interfaceScaleFlow.collectLatest { _interfaceScale.value = it } }
 
             launch {
                 backgroundSettingsRepository.imagePathFlow.collectLatest {
@@ -2688,6 +2715,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             themeSettingsRepository.setDynamicColorEnabled(enabled)
         }
+    }
+
+    /** 界面缩放（0.85~1.15）；MainActivity 用它包裹 LocalDensity，全局字号与间距同步缩放。 */
+    fun setInterfaceScale(value: Float) {
+        viewModelScope.launch { themeSettingsRepository.setInterfaceScale(value) }
     }
 
     internal fun loadThemePacks() {

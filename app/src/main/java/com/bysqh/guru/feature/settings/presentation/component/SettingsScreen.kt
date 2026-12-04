@@ -1393,14 +1393,7 @@ fun SettingsScreen(
                 // 大屏菜单已常驻左栏，右栏在没选中分区时给个占位提示
                 SettingsSection.Menu -> if (expanded) SettingsDetailPlaceholder() else menuBody()
                 SettingsSection.Appearance -> AppearanceSettingsSection(
-                    themeMode = themeMode,
-                    presetId = themePresetId,
-                    appThemePackActive = appThemePackName != null,
-                    dynamicColorEnabled = dynamicColorEnabled,
-                    activePackCount = themePackSelection.packs.values.map { it.key }.toSet().size,
-                    onModeSelected = viewModel::setThemeMode,
-                    onPresetSelected = viewModel::setThemePreset,
-                    onDynamicColorChanged = viewModel::setDynamicColorEnabled,
+                    viewModel = viewModel,
                     onOpenThemePacks = { section = SettingsSection.ThemePacks }
                 )
                 SettingsSection.ThemePacks -> {

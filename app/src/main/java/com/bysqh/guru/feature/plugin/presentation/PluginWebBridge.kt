@@ -85,6 +85,8 @@ class PluginWebBridge(
     @Volatile private var theme: () -> String,
     @Volatile private var onClosePage: () -> Unit,
     @Volatile private var post: (String) -> Unit,
+    /** 插件页自报的背景色（CSS 颜色串），用于宿主给状态栏区域上同色底并决定图标明暗。 */
+    @Volatile private var onPageBackground: (String) -> Unit = {},
     /** 页面绑定的入口上下文；缓存复用时由页面宿主刷新。 */
     @Volatile private var pageContext: () -> PluginEntryContext = { PluginEntryContext() },
     @Volatile private var lastPageContext: PluginEntryContext? = null
@@ -334,12 +336,14 @@ class PluginWebBridge(
         theme: () -> String,
         onClosePage: () -> Unit,
         post: (String) -> Unit,
-        pageContext: () -> PluginEntryContext = { PluginEntryContext() }
+        pageContext: () -> PluginEntryContext = { PluginEntryContext() },
+        onPageBackground: (String) -> Unit = {}
     ) {
         this.theme = theme
         this.onClosePage = onClosePage
         this.post = post
         this.pageContext = pageContext
+        this.onPageBackground = onPageBackground
         val next = pageContext()
         if (lastPageContext != null && lastPageContext != next) postLifecycle("contextChanged")
         lastPageContext = next
@@ -391,6 +395,12 @@ class PluginWebBridge(
             }
             "ui.close" -> {
                 mainHandler.post { onClosePage() }
+                buildJsonObject { put("ok", true) }
+            }
+            "ui.pageBackground" -> {
+                // 页面把实际背景色报上来：宿主用它铺状态栏/导航栏底色，
+                // 并按亮度切换系统栏图标明暗，避免深色页面上黑图标看不清。
+                (params["color"] as? JsonPrimitive)?.contentOrNull?.let(onPageBackground)
                 buildJsonObject { put("ok", true) }
             }
             "ui.overlay" -> {

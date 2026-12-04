@@ -104,6 +104,31 @@
     return params;
   }
 
+  // 把页面实际背景色报给宿主：宿主用它铺状态栏区域底色，并按亮度切换系统栏图标明暗。
+  // 只取计算样式里的非透明背景色，逐级上溯到 <html>；取不到就静默跳过。
+  function reportPageBackground() {
+    try {
+      var node = document.body || document.documentElement;
+      var color = '';
+      while (node) {
+        color = getComputedStyle(node).backgroundColor;
+        if (color && color !== 'transparent' && color !== 'rgba(0, 0, 0, 0)') break;
+        node = node.parentElement;
+      }
+      if (!color || color === 'transparent' || color === 'rgba(0, 0, 0, 0)') return;
+      call('ui.pageBackground', { color: color }).catch(function () {});
+    } catch (e) {
+      // 背景色只是装饰信息，取不到就算了。
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', reportPageBackground);
+  } else {
+    reportPageBackground();
+  }
+  window.addEventListener('load', reportPageBackground);
+
   window.aicode = {
     context: function () {
       return call('context');
@@ -625,6 +650,10 @@
       } catch (e) {
         // 旧 WebView 不支持 CustomEvent 时忽略。
       }
-    }
+      // 主题变了底色也变，重新报一次让状态栏跟着换图标明暗。
+      reportPageBackground();
+    },
+    // 插件改了自己的背景色可主动调这个；不调也不会错，只是可能短时色差。
+    reportPageBackground: reportPageBackground
   };
 })();

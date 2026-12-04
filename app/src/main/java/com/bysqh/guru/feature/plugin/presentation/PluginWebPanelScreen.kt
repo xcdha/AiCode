@@ -1,5 +1,8 @@
 package com.bysqh.guru.feature.plugin.presentation
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.view.ContextThemeWrapper
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,11 +41,15 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -101,6 +109,24 @@ fun PluginWebPanelScreen(
     // 返回键派发给页面后要等 JS 结果；期间重复触发不再派发，避免连续退出。
     var backDispatching by remember(page.cacheKey) { mutableStateOf(false) }
 
+    // 插件页自报的背景色（CSS 颜色串）。用它铺状态栏区域底色并决定图标明暗：
+    // 页面自己不报时退回主题的 pageBackground，行为与改动前一致。
+    var pageBackground by remember(page.cacheKey) { mutableStateOf<Color?>(null) }
+    val statusBarHeightPx = WindowInsets.statusBars.getTop(density)
+    val view = LocalView.current
+    val lightStatusIcons = (pageBackground ?: semantic.pageBackground).luminance() > 0.5f
+    LaunchedEffect(lightStatusIcons, view) {
+        val window = view.context.findActivity()?.window ?: return@LaunchedEffect
+        WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = lightStatusIcons
+    }
+    DisposableEffect(view, dark) {
+        onDispose {
+            // 退出插件页时交还给主界面：深色主题用浅色图标。
+            val window = view.context.findActivity()?.window ?: return@onDispose
+            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !dark
+        }
+    }
+
     val webView = remember(page.cacheKey, webViewEpoch) {
         (cached ?: PluginWebViewFactory.create(
             context = context,
@@ -143,7 +169,11 @@ fun PluginWebPanelScreen(
             post = { script ->
                 runCatching { webView.evaluateJavascript(script, null) }
             },
-            pageContext = entryContext
+            pageContext = entryContext,
+            onPageBackground = { raw ->
+                val parsed = runCatching { Color(android.graphics.Color.parseColor(raw)) }.getOrNull()
+                if (parsed != null) pageBackground = parsed
+            }
         )
     }
 
@@ -246,6 +276,15 @@ fun PluginWebPanelScreen(
         modifier = modifier
             .fillMaxSize()
             .drawBehind {
+                // 状态栏区域用页面自报底色铺满，避免页面硬编码背景色时顶部出现色差带。
+                val statusColor = pageBackground
+                if (applySystemBarInsets && statusBarHeightPx > 0 && statusColor != null) {
+                    drawRect(
+                        color = statusColor,
+                        topLeft = Offset(0f, 0f),
+                        size = Size(size.width, statusBarHeightPx.toFloat())
+                    )
+                }
                 if (fillNavigationBar) {
                     drawRect(
                         color = colorScheme.surface,
@@ -313,3 +352,10 @@ fun PluginWebPanelScreen(
 
 private const val BACK_DISPATCH_SCRIPT =
     "(function(){try{return window.__aicodeBack&&window.__aicodeBack()===true}catch(e){return false}})()"
+
+/** 从 Compose 的 Context（可能包了 ContextThemeWrapper）里取 Activity，用于操作窗口的 InsetsController。 */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}

@@ -1,11 +1,16 @@
 package com.bysqh.guru.core.theme
 
 import android.os.Build
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
@@ -17,6 +22,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 
 object Spacing {
     val xs = 4.dp
@@ -71,7 +77,44 @@ data class AppSemanticColors(
     val buttonMutedBg: Color
 )
 
-val LocalAppSemanticColors = staticCompositionLocalOf { AppThemePreset.DEFAULT.light.semanticColors }
+/**
+ * [二开] Miuix 版式：标题更粗、正文更大、行高更松，配合大圆角形成与标准样式明显的观感差异。
+ * 只调字重与字号，不换字体族，避免设备字体缺失导致回退不一致。
+ */
+private fun miuixTypography(base: Typography): Typography = base.run {
+    copy(
+        headlineSmall = headlineSmall.copy(fontWeight = FontWeight.Bold),
+        titleLarge = titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = 23.sp),
+        titleMedium = titleMedium.copy(fontWeight = FontWeight.Bold),
+        titleSmall = titleSmall.copy(fontWeight = FontWeight.SemiBold),
+        bodyLarge = bodyLarge.copy(fontSize = 17.sp, lineHeight = 25.sp),
+        bodyMedium = bodyMedium.copy(fontSize = 15.sp, lineHeight = 22.sp),
+        labelLarge = labelLarge.copy(fontWeight = FontWeight.SemiBold)
+    )
+}
+
+/**
+ * [二开] Miuix 界面样式：更大的圆角，接近 Miui 的卡片观感。
+ * 只改形状不改色板，避免与「配色方案 / 色彩风格」互相打架。
+ */
+private val MiuixShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    // 胶囊：Miuix 的按钮、输入框、标签都是两端全圆
+    small = RoundedCornerShape(50),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(28.dp)
+)
+
+val LightSemanticColors = AppThemePreset.DEFAULT.light.semanticColors
+val DarkSemanticColors = AppThemePreset.DEFAULT.dark.semanticColors
+val LocalAppSemanticColors = staticCompositionLocalOf { LightSemanticColors }
+
+/**
+ * [二开] 背景遮罩色：始终是「不透明的页面底色」。
+ * 有自定义背景时 colorScheme.background 会被让成透明，这里保留原始底色给遮罩用。
+ */
+val LocalBackgroundScrimColor = staticCompositionLocalOf { Color(0xFFF8F8F8) }
 
 val MaterialTheme.semanticColors: AppSemanticColors
     @Composable
@@ -160,6 +203,10 @@ fun AIEditorTheme(
     dynamicColor: Boolean = false,
     packedColors: ThemePackApp? = null,
     icons: ThemeIconSet = ThemeIconSet(),
+    // Guru appearance controls layer on top of the selected or packed palette.
+    appearance: AppearanceOptions = AppearanceOptions(),
+    /** A personal or theme-pack background rendered below the current content. */
+    backgroundActive: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -177,14 +224,110 @@ fun AIEditorTheme(
         }
     }
 
+    // Guru appearance controls are applied after selecting the built-in, dynamic, or packed palette.
+    val scheme = remember(themeColors, darkTheme, appearance) {
+        buildAppearanceColorScheme(themeColors.colorScheme, darkTheme, appearance)
+    }
+    // [二开] 有背景时把「页面底色」让成透明、「卡片面」改成半透明，
+    // 这样所有用 colorScheme / 语义色的组件都会一起透出背景，而不是只透聊天页。
+    val layeredScheme = remember(scheme, backgroundActive) {
+        if (!backgroundActive) {
+            scheme
+        } else {
+            scheme.copy(
+                // 页面底色让给背景（alpha=0 但保留 RGB，避免下游 copy(alpha=…) 变成纯黑）
+                background = scheme.background.copy(alpha = 0f),
+                // 卡片/顶栏/输入区做成磨砂面：边界清晰，同时还能看见背景
+                surface = scheme.surface.copy(alpha = 0.62f),
+                surfaceVariant = scheme.surfaceVariant.copy(alpha = 0.52f),
+                surfaceContainer = scheme.surfaceContainer.copy(alpha = 0.62f),
+                surfaceContainerLow = scheme.surfaceContainerLow.copy(alpha = 0.56f),
+                surfaceContainerLowest = scheme.surfaceContainerLowest.copy(alpha = 0.50f),
+                // 弹窗 / 底部面板 / 菜单保留较高不透明度，否则弹窗文字压在视频上不可读
+                surfaceContainerHigh = scheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                surfaceContainerHighest = scheme.surfaceContainerHighest.copy(alpha = 0.94f)
+            )
+        }
+    }
+
+    // Miuix 风格：更大的圆角，层级更「卡片化」；标准模式沿用 Material3 默认形状。
+    val shapes = remember(appearance.uiStyle) {
+        if (appearance.uiStyle == UiStyle.MIUIX) MiuixShapes else Shapes()
+    }
+    val density = LocalDensity.current
+    // 用显式相等的包装值作为 remember 键：interfaceScale 是 Float，
+    // 1f 与 1.0000001f 这类浮点抖动会重建 Density，进而整棵子树重组，
+    // 抽屉阴影、过渡动画会因此闪断。这里先量化到 0.01 再比较。
+    val scaleKey = remember(appearance.interfaceScale) {
+        (appearance.interfaceScale * 100f).roundToInt()
+    }
+    val scaledDensity = remember(density, scaleKey) {
+        Density(density.density, density.fontScale * (scaleKey / 100f))
+    }
+
+    // [二开] 纯黑：页面底色与卡片面用的是语义色（不是 colorScheme.background），
+    // 所以这里要同步压黑，否则「纯黑」只生效一半。
+    val semanticColors = remember(themeColors, darkTheme, appearance, layeredScheme) {
+        // 始终从最终配色派生：配色方案、强调色、色彩风格、Miuix 任一变化都要能带动整屏，
+        // 而不是只有用 colorScheme 的组件变、用语义色的组件不变。
+        val derived = run {
+            themeColors.semanticColors.copy(
+                // 没有自定义背景时保留预设的「页面灰底 + 白色卡片」。
+                // 默认浅色的 scheme.background 和 scheme.surface 都是纯白，直接覆盖会让分组卡片融进页面，
+                // 边界只有设了背景、页面变透明之后才看得见。
+                pageBackground = if (backgroundActive) {
+                    layeredScheme.background
+                } else {
+                    themeColors.semanticColors.pageBackground
+                },
+                cardSurface = if (backgroundActive) {
+                    layeredScheme.surface
+                } else {
+                    themeColors.semanticColors.cardSurface
+                },
+                mutedSurface = layeredScheme.surfaceVariant,
+                // 胶囊标签/次级按钮给一点底，否则整块变透明看不出可点区域
+                capsuleSurface = scheme.surfaceVariant.copy(alpha = if (backgroundActive) 0.42f else 1f),
+                buttonMutedBg = scheme.surfaceVariant.copy(alpha = if (backgroundActive) 0.42f else 1f),
+                subtleBorder = layeredScheme.outlineVariant,
+                subtleText = layeredScheme.onSurfaceVariant,
+                info = layeredScheme.primary,
+                infoContainer = layeredScheme.primaryContainer,
+                onInfo = layeredScheme.onPrimary,
+                onInfoContainer = layeredScheme.onPrimaryContainer
+            )
+        }
+        if (appearance.pureBlack && darkTheme && !backgroundActive) {
+            derived.copy(
+                pageBackground = Color.Black,
+                cardSurface = Color(0xFF141414),
+                mutedSurface = Color(0xFF0A0A0A),
+                subtleBorder = Color(0xFF242424)
+            )
+        } else {
+            derived
+        }
+    }
     CompositionLocalProvider(
-        LocalAppSemanticColors provides themeColors.semanticColors,
+        LocalAppSemanticColors provides semanticColors,
+        LocalUiStyle provides appearance.uiStyle,
+        LocalBackgroundScrimColor provides themeColors.colorScheme.background,
         LocalThemeIcons provides icons
     ) {
-        MaterialTheme(
-            colorScheme = themeColors.colorScheme,
-            typography = AppTypography,
-            content = content
-        )
+        CompositionLocalProvider(
+            LocalSystemDensity provides density,
+            LocalDensity provides scaledDensity
+        ) {
+            MaterialTheme(
+                colorScheme = layeredScheme,
+                typography = if (appearance.uiStyle == UiStyle.MIUIX) {
+                    miuixTypography(AppTypography)
+                } else {
+                    AppTypography
+                },
+                shapes = shapes,
+                content = content
+            )
+        }
     }
 }
