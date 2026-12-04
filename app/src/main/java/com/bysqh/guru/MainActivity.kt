@@ -453,8 +453,20 @@ class MainActivity : ComponentActivity() {
                         initialValue = com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.IMAGE
                     )
                     Box(modifier = Modifier.fillMaxSize()) {
-                        // MP4 / 动态照片由 window 层 TextureView 播放：静态图走下面的
-                        // BackgroundImageOverlay，视频不能走 Compose 层（会盖住点击）。
+                        // 背景画在内容之前（底层）：内容层的卡片/顶栏是磨砂面，
+                        // 图在上层会把它压成灰白，只有铺在底下才能像原生壁纸那样清晰。
+                        if (bgKind != com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.MP4 &&
+                            bgKind != com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.MOTION_PHOTO
+                        ) {
+                            BackgroundImageOverlay(
+                                path = bgPathSnapshot,
+                                imageAlpha = bgAlpha,
+                                startupBitmap = appearance.background,
+                                width = screenWidth,
+                                height = screenHeight
+                            )
+                        }
+                        // MP4 / 动态照片由 window 层 TextureView 播放（插在 content 最底层）。
                         LaunchedEffect(bgPathSnapshot, bgKind, bgAlpha, isPersonalBackground) {
                             val videoPath = when {
                                 !isPersonalBackground || bgPathSnapshot == null || bgAlpha <= 0f -> null
@@ -486,18 +498,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
-                        // 视频背景已由 window 层 TextureView 播，Compose 层不再解码同一路径。
-                        if (bgKind != com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.MP4 &&
-                            bgKind != com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.MOTION_PHOTO
-                        ) {
-                            BackgroundImageOverlay(
-                                path = bgPathSnapshot,
-                                imageAlpha = bgAlpha,
-                                startupBitmap = appearance.background,
-                                width = screenWidth,
-                                height = screenHeight
-                            )
-                        }
+
                         if (touchLockActive) {
                             TouchLockOverlay(
                                 onUnlock = { touchLockActiveFlow.value = false }
@@ -691,8 +692,11 @@ class MainActivity : ComponentActivity() {
             wallpaperView = tv
             // 插到 content 最上层：与静态图 / 动图一样盖在界面之上。
             // 触摸靠 dispatchTouchEvent 返回 false 穿透到下层界面。
+            // index 0：插到 content 最底层。加到末尾会盖在 ComposeView 之上，
+            // 图片淡一点就看不见内容，与静态图「背景在底、内容浮在上面」的观感不一致。
             content.addView(
                 tv,
+                0,
                 android.widget.FrameLayout.LayoutParams(
                     android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                     android.view.ViewGroup.LayoutParams.MATCH_PARENT

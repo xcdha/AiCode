@@ -44,14 +44,15 @@ class BackgroundSettingsRepository @Inject constructor(
     }
 
     companion object {
-        const val DEFAULT_ALPHA = 0.15f
+        const val DEFAULT_ALPHA = 1.0f
         /**
          * 背景可见度上限。
          *
-         * [二开] 上游原为 0.2（水印层，压在内容上方）。现在背景画在内容下方、由遮罩控制，
-         * 文字不受影响，可以开到 0.6；滑条 100% 即 0.6 可见度。
+         * 上游原为 0.2：那时背景图压在内容之上当水印用，再高就盖住文字。
+         * 现在背景画在内容**下方**，文字可读性由卡片/顶栏的磨砂面保证，
+         * 所以放到 1.0——滑条拉满就是原图，观感与原生壁纸一致。
          */
-        const val MAX_ALPHA = 0.6f
+        const val MAX_ALPHA = 1.0f
         /** 最小透明度：0 表示完全透明（背景不可见）。 */
         const val MIN_ALPHA = 0f
         /** [二开] 背景类型键；历史数据没有该键时按 [Kind.IMAGE] 兜底，老用户无感升级。 */

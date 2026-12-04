@@ -21,6 +21,10 @@ internal val DYNAMIC_COLOR_KEY = booleanPreferencesKey("dynamic_color_enabled")
 internal val BACKGROUND_IMAGE_KEY = stringPreferencesKey("background_image_path")
 internal val PERSONAL_BACKGROUND_HIDDEN_KEY = booleanPreferencesKey("personal_background_hidden")
 internal val BACKGROUND_ALPHA_KEY = floatPreferencesKey("background_alpha")
+/** 背景可见度量程升级标记：0.6→1.0 那次折算只做一次，之后尊重用户手调的值。 */
+internal val BACKGROUND_ALPHA_RESCALED_KEY = booleanPreferencesKey("background_alpha_rescaled")
+/** 旧量程上限，折算时作为分母。 */
+internal const val LEGACY_MAX_ALPHA = 0.6f
 internal val TERMINAL_THEME_KEY = stringPreferencesKey("terminal_theme_id")
 internal val THEME_PACK_SELECTION_KEY = stringPreferencesKey("theme_pack_selection")
 
