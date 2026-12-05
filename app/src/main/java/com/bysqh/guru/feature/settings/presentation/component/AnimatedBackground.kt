@@ -304,7 +304,7 @@ private object WebpDecoderApi28 {
         }
 }
 
-private inline fun Canvas.drawBackgroundCenterCrop(
+private fun Canvas.drawBackgroundCenterCrop(
     viewportWidth: Int,
     viewportHeight: Int,
     sourceWidth: Int,

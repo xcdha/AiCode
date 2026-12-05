@@ -198,7 +198,7 @@ class AnimatedBackgroundViewTest {
     }
 
     @Test
-    fun drawable_finishing_during_cancellation_is_stopped_and_never_installed() = runTest {
+    fun drawable_finishing_after_view_disposal_is_stopped_and_never_installed() = runTest {
         val drawable = mockk<AnimatedImageDrawable>(relaxed = true)
         lateinit var view: AnimatedWebpBackgroundAndroidView
         view = AnimatedWebpBackgroundAndroidView(context, StandardTestDispatcher(testScheduler)) {
