@@ -384,6 +384,7 @@ class SettingsViewModel @Inject constructor(
     private val modelMetadataService: ModelMetadataService,
     private val logSettingsRepository: LogSettingsRepository,
     private val themeSettingsRepository: ThemeSettingsRepository,
+    private val gestureSettingsRepository: GestureSettingsRepository,
     private val themePacks: ThemePackRepository,
     private val pluginManager: PluginManager,
     private val backgroundSettingsRepository: BackgroundSettingsRepository,
@@ -394,28 +395,6 @@ class SettingsViewModel @Inject constructor(
     private val approvalNotificationSettingsRepository: ApprovalNotificationSettingsRepository,
     private val generalSettingsRepository: GeneralSettingsRepository,
 
-    // ── 外观：强调色 / 色彩风格 / 界面样式 / 纯黑 / 界面缩放 ──
-    private val _accentColor = MutableStateFlow(AccentColor.SYSTEM)
-    val accentColor: StateFlow<AccentColor> = _accentColor.asStateFlow()
-
-    private val _paletteStyle = MutableStateFlow(PaletteStyle.TONAL_SPOT)
-    val paletteStyle: StateFlow<PaletteStyle> = _paletteStyle.asStateFlow()
-
-    private val _uiStyle = MutableStateFlow(UiStyle.STANDARD)
-    val uiStyle: StateFlow<UiStyle> = _uiStyle.asStateFlow()
-
-    private val _pureBlack = MutableStateFlow(false)
-    val pureBlack: StateFlow<Boolean> = _pureBlack.asStateFlow()
-
-    private val _interfaceScale = MutableStateFlow(com.bysqh.guru.core.theme.AppearanceOptions.DEFAULT_SCALE)
-    val interfaceScale: StateFlow<Float> = _interfaceScale.asStateFlow()
-
-    // ── 导航手势 ──
-    private val _swipeBackEnabled = MutableStateFlow(true)
-    val swipeBackEnabled: StateFlow<Boolean> = _swipeBackEnabled.asStateFlow()
-
-    private val _predictiveBackEnabled = MutableStateFlow(true)
-    val predictiveBackEnabled: StateFlow<Boolean> = _predictiveBackEnabled.asStateFlow()
     private val languageSettingsRepository: LanguageSettingsRepository,
     private val mcpConfigRepository: McpConfigRepository,
     private val mcpManager: McpManager,
@@ -455,6 +434,29 @@ class SettingsViewModel @Inject constructor(
     private val terminalSettingsRepository: TerminalSettingsRepository,
     private val proxySettingsRepository: ProxySettingsRepository
 ) : ViewModel() {
+    // ── 外观：强调色 / 色彩风格 / 界面样式 / 纯黑 / 界面缩放 ──
+    private val _accentColor = MutableStateFlow(AccentColor.SYSTEM)
+    val accentColor: StateFlow<AccentColor> = _accentColor.asStateFlow()
+
+    private val _paletteStyle = MutableStateFlow(PaletteStyle.TONAL_SPOT)
+    val paletteStyle: StateFlow<PaletteStyle> = _paletteStyle.asStateFlow()
+
+    private val _uiStyle = MutableStateFlow(UiStyle.STANDARD)
+    val uiStyle: StateFlow<UiStyle> = _uiStyle.asStateFlow()
+
+    private val _pureBlack = MutableStateFlow(false)
+    val pureBlack: StateFlow<Boolean> = _pureBlack.asStateFlow()
+
+    private val _interfaceScale = MutableStateFlow(com.bysqh.guru.core.theme.AppearanceOptions.DEFAULT_SCALE)
+    val interfaceScale: StateFlow<Float> = _interfaceScale.asStateFlow()
+
+    // ── 导航手势 ──
+    private val _swipeBackEnabled = MutableStateFlow(true)
+    val swipeBackEnabled: StateFlow<Boolean> = _swipeBackEnabled.asStateFlow()
+
+    private val _predictiveBackEnabled = MutableStateFlow(true)
+    val predictiveBackEnabled: StateFlow<Boolean> = _predictiveBackEnabled.asStateFlow()
+
     private companion object {
         /** 正式包的 applicationId：只有它能应用内覆盖安装 GitHub Releases 里的包。 */
         const val RELEASE_APPLICATION_ID = "com.bysqh.guru"
