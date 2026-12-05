@@ -348,7 +348,7 @@ private fun Canvas.drawBackgroundCenterCrop(
     val crop = BackgroundCenterCrop.of(viewportWidth, viewportHeight, sourceWidth, sourceHeight)
     val checkpoint = save()
     try {
-        clipRect(0, 0, viewportWidth.toFloat(), viewportHeight.toFloat())
+        clipRect(0f, 0f, viewportWidth.toFloat(), viewportHeight.toFloat())
         translate(crop.translateX, crop.translateY)
         scale(crop.scale, crop.scale)
         draw()
