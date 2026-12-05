@@ -89,6 +89,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.bysqh.guru.core.theme.AIEditorTheme
 import com.bysqh.guru.core.theme.AppThemePreset
+import com.bysqh.guru.core.theme.LocalSystemDensity
 import com.bysqh.guru.core.theme.AppearanceOptions
 import com.bysqh.guru.core.theme.ThemeIconSet
 import com.bysqh.guru.core.theme.ThemePackSlot
@@ -792,6 +793,9 @@ fun AppNavigation(
     onEnterTouchLock: () -> Unit = {}
 ) {
     val navController = rememberNavController()
+    // 抽屉几何（宽度 / 阴影 / 遮罩）用系统密度，内容仍用当前缩放密度：
+    // 否则界面缩放 115% 时 1dp 的抽屉阴影会跟着放大，边缘比预设粗一圈。
+    val interfaceDensity = LocalDensity.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
@@ -1658,17 +1662,23 @@ fun AppNavigation(
                 VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
             Box(modifier = Modifier.weight(1f)) {
-                EndModalDrawer(
-                    state = rightDrawerState,
-                    gesturesEnabled = currentRoute == "chat",
-                    drawerWidth = drawerWidth(),
-                    drawerContent = { rightDrawerSheet() }
-                ) {
-                    navBody()
+                CompositionLocalProvider(LocalDensity provides LocalSystemDensity.current) {
+                    EndModalDrawer(
+                        state = rightDrawerState,
+                        gesturesEnabled = currentRoute == "chat",
+                        drawerWidth = drawerWidth(),
+                        drawerContent = { rightDrawerSheet() }
+                    ) {
+                        CompositionLocalProvider(LocalDensity provides interfaceDensity) {
+                            navBody()
+                        }
+                    }
                 }
             }
         }
     } else {
+        // 抽屉外壳（宽度、1dp 阴影、32% 遮罩）按系统密度排；里面的内容才吃界面缩放。
+        CompositionLocalProvider(LocalDensity provides LocalSystemDensity.current) {
         ModalNavigationDrawer(
             drawerState = drawerState,
             // 有背景时也要遮罩：右侧内容与抽屉同为浅色时，没有遮罩就分不出层次。
@@ -1684,10 +1694,12 @@ fun AppNavigation(
                     drawerTonalElevation = 0.dp,
                     modifier = Modifier.width(drawerWidth())
                 ) {
-                    drawerBody(
-                        drawerState.currentValue == DrawerValue.Open ||
-                            drawerState.targetValue == DrawerValue.Open
-                    )
+                    CompositionLocalProvider(LocalDensity provides interfaceDensity) {
+                        drawerBody(
+                            drawerState.currentValue == DrawerValue.Open ||
+                                drawerState.targetValue == DrawerValue.Open
+                        )
+                    }
                 }
             }
         ) {
@@ -1697,8 +1709,11 @@ fun AppNavigation(
                 drawerWidth = drawerWidth(),
                 drawerContent = { rightDrawerSheet() }
             ) {
-                navBody()
+                CompositionLocalProvider(LocalDensity provides interfaceDensity) {
+                    navBody()
+                }
             }
+        }
         }
     }
 
