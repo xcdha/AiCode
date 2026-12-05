@@ -189,15 +189,8 @@ class ThemePackRepository @Inject constructor(@param:ApplicationContext private 
         } else selected
         val personalImage = prefs[BACKGROUND_IMAGE_KEY]
         val activePersonalImage = personalImage.takeUnless { prefs[PERSONAL_BACKGROUND_HIDDEN_KEY] == true }
-        // 背景可见度上限从 0.6 提到 1.0 之后，老用户存的 0.15/0.3 这类值还是旧语义
-        // （那时背景压在上层，值必须很小才看得清文字）。这里一次性按比例折算到新量程，
-        // 折算完写回标记，之后用户手动调的值原样保留。
-        val rawAlpha = prefs[BACKGROUND_ALPHA_KEY] ?: BackgroundSettingsRepository.DEFAULT_ALPHA
-        val personalAlpha = if (prefs[BACKGROUND_ALPHA_RESCALED_KEY] == true) {
-            rawAlpha
-        } else {
-            (rawAlpha / LEGACY_MAX_ALPHA).coerceIn(0f, 1f)
-        }.coerceIn(BackgroundSettingsRepository.MIN_ALPHA, BackgroundSettingsRepository.MAX_ALPHA)
+        val personalAlpha = (prefs[BACKGROUND_ALPHA_KEY] ?: BackgroundSettingsRepository.DEFAULT_ALPHA)
+            .coerceIn(BackgroundSettingsRepository.MIN_ALPHA, BackgroundSettingsRepository.MAX_ALPHA)
         return AppearanceConfiguration(
             mode = prefs.appThemeMode(),
             presetId = prefs[THEME_PRESET_KEY],
@@ -406,8 +399,6 @@ class ThemePackRepository @Inject constructor(@param:ApplicationContext private 
         if (selection.packs[ThemePackSlot.BACKGROUND] != null) {
             writeSelection(prefs, selection.copy(backgroundOpacity = alpha))
         } else prefs[BACKGROUND_ALPHA_KEY] = alpha
-        // 用户手动调过就落标记，之后读配置不再按旧量程折算。
-        prefs[BACKGROUND_ALPHA_RESCALED_KEY] = true
     }
 
     private fun readSelection(prefs: Preferences): ThemePackSelection =

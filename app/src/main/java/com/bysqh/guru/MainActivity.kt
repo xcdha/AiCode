@@ -160,6 +160,7 @@ import com.bysqh.guru.feature.settings.presentation.UpdateCheckUiState
 import com.bysqh.guru.feature.settings.presentation.component.githubReleaseUrl
 import com.bysqh.guru.feature.settings.presentation.component.SettingsScreen
 import com.bysqh.guru.feature.settings.presentation.component.UpdateCheckDialog
+import com.bysqh.guru.feature.settings.presentation.component.GifBackgroundView
 import com.bysqh.guru.feature.settings.presentation.component.decodeBackgroundBitmap
 import com.bysqh.guru.feature.settings.presentation.component.openUrl
 import com.bysqh.guru.feature.settings.presentation.component.settingsPageBackground
@@ -453,20 +454,7 @@ class MainActivity : ComponentActivity() {
                         initialValue = com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.IMAGE
                     )
                     Box(modifier = Modifier.fillMaxSize()) {
-                        // 背景画在内容之前（底层）：内容层的卡片/顶栏是磨砂面，
-                        // 图在上层会把它压成灰白，只有铺在底下才能像原生壁纸那样清晰。
-                        if (bgKind != com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.MP4 &&
-                            bgKind != com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.MOTION_PHOTO
-                        ) {
-                            BackgroundImageOverlay(
-                                path = bgPathSnapshot,
-                                imageAlpha = bgAlpha,
-                                startupBitmap = appearance.background,
-                                width = screenWidth,
-                                height = screenHeight
-                            )
-                        }
-                        // MP4 / 动态照片由 window 层 TextureView 播放（插在 content 最底层）。
+                        // MP4 / 动态照片由 window 层 TextureView 播放。
                         LaunchedEffect(bgPathSnapshot, bgKind, bgAlpha, isPersonalBackground) {
                             val videoPath = when {
                                 !isPersonalBackground || bgPathSnapshot == null || bgAlpha <= 0f -> null
@@ -499,6 +487,23 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
+                        // 全局自定义背景：压在页面内容之上（水印效果），透明度可调。
+                        // GIF 走动态渲染，其余按静态图；MP4/动态照片由窗口层 TextureView 承担。
+                        if (isPersonalBackground && bgPathSnapshot != null && bgAlpha > 0f &&
+                            bgKind == com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.GIF
+                        ) {
+                            GifBackgroundView(path = bgPathSnapshot, alpha = bgAlpha)
+                        } else if (bgKind != com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.MP4 &&
+                            bgKind != com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.MOTION_PHOTO
+                        ) {
+                            BackgroundImageOverlay(
+                                path = bgPathSnapshot,
+                                imageAlpha = bgAlpha,
+                                startupBitmap = appearance.background,
+                                width = screenWidth,
+                                height = screenHeight
+                            )
+                        }
                         if (touchLockActive) {
                             TouchLockOverlay(
                                 onUnlock = { touchLockActiveFlow.value = false }
@@ -692,11 +697,8 @@ class MainActivity : ComponentActivity() {
             wallpaperView = tv
             // 插到 content 最上层：与静态图 / 动图一样盖在界面之上。
             // 触摸靠 dispatchTouchEvent 返回 false 穿透到下层界面。
-            // index 0：插到 content 最底层。加到末尾会盖在 ComposeView 之上，
-            // 图片淡一点就看不见内容，与静态图「背景在底、内容浮在上面」的观感不一致。
             content.addView(
                 tv,
-                0,
                 android.widget.FrameLayout.LayoutParams(
                     android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                     android.view.ViewGroup.LayoutParams.MATCH_PARENT
