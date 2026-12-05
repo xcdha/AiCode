@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 71,
-    "identityHash": "3c4b3328df3a781cda4bbd55aa3424aa",
+    "identityHash": "37e3401c363ce2d84009ca288052a6c1",
     "entities": [
       {
         "tableName": "agent_messages",
@@ -163,7 +163,7 @@
       },
       {
         "tableName": "chat_sessions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `workspacePath` TEXT NOT NULL, `mode` TEXT NOT NULL, `modeBeforePlan` TEXT, `goal` TEXT, `goalStatus` TEXT, `goalTurnCount` INTEGER NOT NULL, `goalStartInputTokens` INTEGER NOT NULL, `goalStartOutputTokens` INTEGER NOT NULL, `reasoningEffort` TEXT NOT NULL, `fastMode` INTEGER NOT NULL DEFAULT 0, `providerId` TEXT, `model` TEXT, `totalInputTokens` INTEGER NOT NULL, `totalOutputTokens` INTEGER NOT NULL, `lastInputTokens` INTEGER NOT NULL, `isPinned` INTEGER NOT NULL, `parentId` TEXT, `subagentType` TEXT, `workflowId` TEXT, `workflowState` TEXT, `backendInstanceId` TEXT, `workspaceId` TEXT, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `workspacePath` TEXT NOT NULL, `mode` TEXT NOT NULL, `modeBeforePlan` TEXT, `goal` TEXT, `goalStatus` TEXT, `goalTurnCount` INTEGER NOT NULL, `goalStartInputTokens` INTEGER NOT NULL, `goalStartOutputTokens` INTEGER NOT NULL, `reasoningEffort` TEXT NOT NULL, `fastMode` INTEGER NOT NULL DEFAULT 0, `providerId` TEXT, `model` TEXT, `totalInputTokens` INTEGER NOT NULL, `totalOutputTokens` INTEGER NOT NULL, `lastInputTokens` INTEGER NOT NULL, `isPinned` INTEGER NOT NULL, `parentId` TEXT, `subagentType` TEXT, `workflowId` TEXT, `workflowState` TEXT, `contextStartAt` INTEGER NOT NULL DEFAULT 0, `backendInstanceId` TEXT, `workspaceId` TEXT, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -302,6 +302,13 @@
             "affinity": "TEXT"
           },
           {
+            "fieldPath": "contextStartAt",
+            "columnName": "contextStartAt",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
             "fieldPath": "backendInstanceId",
             "columnName": "backendInstanceId",
             "affinity": "TEXT"
@@ -310,13 +317,6 @@
             "fieldPath": "workspaceId",
             "columnName": "workspaceId",
             "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "contextStartAt",
-            "columnName": "contextStartAt",
-            "affinity": "INTEGER",
-            "notNull": true,
-            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -899,7 +899,7 @@
       },
       {
         "tableName": "llm_call_records",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `sessionId` TEXT, `providerId` TEXT, `model` TEXT, `reasoningEffort` TEXT, `reasoningWire` TEXT, `reasoningClampedFrom` TEXT, `kind` TEXT NOT NULL, `inputTokens` INTEGER NOT NULL, `outputTokens` INTEGER NOT NULL, `cachedInputTokens` INTEGER NOT NULL, `cacheCreationTokens` INTEGER NOT NULL, `ttfbMillis` INTEGER, `durationMillis` INTEGER, `status` TEXT NOT NULL, `errorMessage` TEXT, `stopReason` TEXT, `retryCount` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `tokensEstimated` INTEGER NOT NULL DEFAULT 0)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `sessionId` TEXT, `providerId` TEXT, `model` TEXT, `reasoningEffort` TEXT, `reasoningWire` TEXT, `reasoningClampedFrom` TEXT, `kind` TEXT NOT NULL, `inputTokens` INTEGER NOT NULL, `outputTokens` INTEGER NOT NULL, `cachedInputTokens` INTEGER NOT NULL, `cacheCreationTokens` INTEGER NOT NULL, `ttfbMillis` INTEGER, `durationMillis` INTEGER, `status` TEXT NOT NULL, `errorMessage` TEXT, `stopReason` TEXT, `retryCount` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -1140,7 +1140,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '3c4b3328df3a781cda4bbd55aa3424aa')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '37e3401c363ce2d84009ca288052a6c1')"
     ]
   }
 }

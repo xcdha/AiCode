@@ -1,0 +1,1 @@
+ALTER TABLE `chat_sessions` ADD COLUMN `contextStartAt` INTEGER NOT NULL DEFAULT 0;

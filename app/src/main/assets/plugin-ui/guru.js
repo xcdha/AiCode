@@ -627,4 +627,7 @@
       }
     }
   };
+
+  // 兼容名：已有插件写的是 window.aicode.xxx，保持指向同一对象；新插件请用 window.guru。
+  window.guru = window.aicode;
 })();

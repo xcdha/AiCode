@@ -1348,7 +1348,7 @@
     AicodeDialog: AicodeDialog
   };
 
-  window.AicodeUI = {
+  window.GuruUI = {
     install: function (app) {
       Object.keys(components).forEach(function (name) {
         app.component(name, components[name]);
@@ -1358,4 +1358,6 @@
     icons: ICONS,
     components: components
   };
+  // 兼容名：老页面写的是 window.AicodeUI。
+  window.AicodeUI = window.GuruUI;
 })();
