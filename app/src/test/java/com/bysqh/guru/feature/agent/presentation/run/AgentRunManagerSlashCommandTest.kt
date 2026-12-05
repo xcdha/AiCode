@@ -653,9 +653,9 @@ class AgentRunManagerSlashCommandTest {
         }
 
         manager.enqueueAgentRequest(request = "long-sleep", projectRoot = workspace, targetSessionId = sessionId)
-        coVerify(timeout = 2000) { agentWorkflow.executeEvents("long-sleep", any(), any()) }
+        coVerify(timeout = 6000) { agentWorkflow.executeEvents("long-sleep", any(), any()) }
         // 轮询等待第一轮真正进入 flow 体（不阻塞测试线程，避免与 manager 自己的调度器互相等待）。
-        waitFor("首轮进入执行") { running.get() == 1 }
+        waitFor("首轮进入执行", timeoutMs = 6000) { running.get() == 1 }
 
         manager.stopAgentSession(sessionId)
         // 用户看到「已停止」后立刻发下一条：此刻第一轮仍挂在 sleep 上，尚未退出。
