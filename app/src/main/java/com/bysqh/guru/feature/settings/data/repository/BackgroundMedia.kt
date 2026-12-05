@@ -38,6 +38,8 @@ internal object BackgroundMedia {
     private const val MAX_STRUCTURES = 100_000
     private const val MAX_MP4_BOXES = 16_384
     private const val MAX_MOTION_CANDIDATES = 32
+    /** 两个 JPEG 段之间允许跳过的填充字节上限。 */
+    private const val MAX_MARKER_FILL = 4096
     private const val MAX_SAMPLES = 1_000_000
     private const val MAX_CHUNKS = 262_144
     private const val MAX_SAMPLE_RUNS = 16_384
@@ -324,10 +326,24 @@ internal object BackgroundMedia {
         throw IOException("JPEG 被截断或缺少 EOI")
     }
 
+    /**
+     * 段间标记；容忍段之间的填充字节。
+     *
+     * 严格 JPEG 在每段之后紧跟 0xFF，但真实相机、编辑器与部分编码器会写入少量填充字节
+     * （常见 0x00/0xFF/空格）。libjpeg 会跳过它们，这里同样跳过有限长度，
+     * 否则一张能正常显示的照片会被判为损坏。扫描数据内部的 0xFF 依旧按既有规则处理，
+     * 不受此放宽影响。
+     */
     private fun jpegMarker(r: Reader): Int {
-        requireMedia(r.u8() == 0xff, "JPEG 标记无效")
+        var skipped = 0
+        while (r.u8() != 0xff) {
+            requireMedia(++skipped <= MAX_MARKER_FILL, "JPEG 标记无效")
+        }
         var marker = r.u8()
-        while (marker == 0xff) marker = r.u8()
+        while (marker == 0xff) {
+            requireMedia(++skipped <= MAX_MARKER_FILL, "JPEG 标记无效")
+            marker = r.u8()
+        }
         return marker
     }
 

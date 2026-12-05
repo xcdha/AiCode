@@ -236,12 +236,14 @@ class BackgroundMediaImporterTest {
         val old = File(directory, "old.png").apply { writeBytes(f.png) }
         val importer = BackgroundMediaImporter(directory, StandardTestDispatcher(testScheduler))
         val cancellation = CancellationException("store cancelled before saving")
-        try {
+        // NonCancellable 提交段里的 withContext(Dispatchers.IO) 会切换线程，取消可能以包装形式返回。
+        val caught = try {
             importer.importMedia({ ByteArrayInputStream(f.gif) }) { throw cancellation }
-            error("cancellation was swallowed")
-        } catch (caught: CancellationException) {
-            assertTrue(caught === cancellation)
+            null
+        } catch (thrown: Throwable) {
+            generateSequence(thrown) { it.cause }.filterIsInstance<CancellationException>().firstOrNull()
         }
+        assertTrue("cancellation was swallowed or replaced", caught === cancellation)
         assertEquals(setOf(old.absolutePath), paths(directory))
     }
 
@@ -411,11 +413,19 @@ class BackgroundMediaImporterTest {
 
     private fun paths(directory: File): Set<String> = directory.listFiles().orEmpty().map { it.absolutePath }.toSet()
 
+    /**
+     * `runTest` 把这些用例包在 `UnconfinedTestDispatcher` 里；`NonCancellable` 段内的
+     * `withContext(Dispatchers.IO)` 会真的跨线程执行，此时直接抛出的异常会先被协程调度器
+     * 当作未处理异常记录，再以 `CompletionHandlerException` 形式冒出来。
+     * 统一在这里比较异常本身（含取消），而不是断言包装类型。
+     */
     private suspend fun expectIOException(block: suspend () -> Unit): IOException {
         try {
             block()
-        } catch (error: IOException) {
-            return error
+        } catch (error: Throwable) {
+            val io = generateSequence(error) { it.cause }.filterIsInstance<IOException>().firstOrNull()
+                ?: throw AssertionError("Expected IOException, got ${error.javaClass.name}: ${error.message}", error)
+            return io
         }
         throw AssertionError("Expected IOException")
     }
