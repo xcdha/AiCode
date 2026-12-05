@@ -41,7 +41,10 @@ object BackupCrypto {
     /** 每块明文大小；每块独立做一次 GCM，单次 doFinal 产出有界。 */
     private const val CHUNK_SIZE = 256 * 1024
 
-    private val MAGIC = "GURUBK".toByteArray(Charsets.US_ASCII)
+    // 8 字节魔数：上游是 AICODEBK，品牌改名时必须保持同一长度（版本号按 MAGIC.size 定位）。
+    // 读侧同时认旧魔数，改名之前导出的备份仍能解开。
+    private val MAGIC = "GURUBKV2".toByteArray(Charsets.US_ASCII)
+    private val LEGACY_MAGIC = "AICODEBK".toByteArray(Charsets.US_ASCII)
     private const val FORMAT_VERSION = 0x02
     private const val NONCE_BASE_LEN = 8
 
@@ -122,14 +125,9 @@ object BackupCrypto {
     /** 流式解密：v2 文件按分块解密，其余按旧格式（单次 GCM）兼容解密。 */
     fun decryptStream(input: InputStream, output: OutputStream, password: CharArray) {
         val header = readFully(input, MAGIC.size + 1)
-        var isV2 = true
-        for (i in MAGIC.indices) {
-            if (header[i] != MAGIC[i]) {
-                isV2 = false
-                break
-            }
-        }
-        if (!isV2) {
+        val magicOk = MAGIC.indices.all { header[it] == MAGIC[it] } ||
+            LEGACY_MAGIC.indices.all { header[it] == LEGACY_MAGIC[it] }
+        if (!magicOk) {
             decryptLegacy(input, output, password, header)
             return
         }
