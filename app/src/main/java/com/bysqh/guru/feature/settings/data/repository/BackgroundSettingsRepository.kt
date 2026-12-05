@@ -4,18 +4,17 @@ import android.content.Context
 import android.net.Uri
 import com.bysqh.guru.core.theme.ThemePackSlot
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 全局自定义背景图：图片文件拷贝到应用私有目录持久化（不依赖 content URI 授权），
- * 透明度与图片路径存 DataStore。路径为 null 表示未设置背景。
+ * 全局自定义背景媒体：按文件字节识别并拷贝到应用私有目录（不依赖 content URI 授权）。
+ * 透明度与路径仍存原有 DataStore 字段；路径为 null 表示未设置背景。
  */
 @Singleton
 class BackgroundSettingsRepository @Inject constructor(
@@ -38,56 +37,46 @@ class BackgroundSettingsRepository @Inject constructor(
             (alpha / MAX_ALPHA).coerceIn(0f, 1f) * 100f
     }
 
-    /** 当前背景图文件绝对路径；null 表示未设置。 */
+    private val mediaImporter = BackgroundMediaImporter(File(context.filesDir, "backgrounds"))
+
+    /** 当前背景媒体文件绝对路径；null 表示未设置。 */
     val imagePathFlow: Flow<String?> = themePacks.appearanceFlow.map { it.backgroundPath }.distinctUntilChanged()
 
     val alphaFlow: Flow<Float> = themePacks.appearanceFlow.map { it.backgroundAlpha }.distinctUntilChanged()
 
     /**
-     * 选择新背景图：把 [uri] 拷贝到私有目录 backgrounds/ 后替换旧图。
-     * 先写新文件成功再更新 DataStore，失败时旧背景保持不变。
+     * 按实际字节导入 PNG/JPEG/GIF/WebP/MP4；JPEG Motion Photo 的完整尾部视频单独保存。
+     * 最多 512 MiB；先完成复制/验证，再原子更新路径并清理旧文件。
+     * @throws IOException 文件为空、超限、格式损坏、读取或持久化失败。取消继续向调用者传播。
      */
+    @Throws(IOException::class)
     suspend fun setBackgroundImage(uri: Uri) {
-        val extension = extensionFor(uri)
-        val target = File(context.filesDir, "backgrounds/bg_${System.currentTimeMillis()}.$extension")
-        target.parentFile?.mkdirs()
-        val copied = withContext(Dispatchers.IO) {
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    target.outputStream().use { output -> input.copyTo(output) }
-                }
-                target.length() > 0
-            }.getOrDefault(false)
+        mediaImporter.importMedia(openSource = { context.contentResolver.openInputStream(uri) }) { path ->
+            var oldPath: String? = null
+            themePacks.editAppearance {
+                oldPath = it[BACKGROUND_IMAGE_KEY]
+                it[BACKGROUND_IMAGE_KEY] = path
+                it.remove(PERSONAL_BACKGROUND_HIDDEN_KEY)
+                themePacks.resetSelection(it, ThemePackSlot.BACKGROUND)
+            }
+            oldPath
         }
-        if (!copied) return
-        var oldPath: String? = null
-        themePacks.editAppearance {
-            oldPath = it[BACKGROUND_IMAGE_KEY]
-            it[BACKGROUND_IMAGE_KEY] = target.absolutePath
-            it.remove(PERSONAL_BACKGROUND_HIDDEN_KEY)
-            themePacks.resetSelection(it, ThemePackSlot.BACKGROUND)
-        }
-        oldPath?.let { runCatching { File(it).delete() } }
     }
 
-    /** 移除背景：删图片文件并清路径。 */
+    /** 移除背景：路径提交成功之后才删除旧文件，与导入共用互斥锁。 */
     suspend fun clearBackground() {
-        var oldPath: String? = null
-        themePacks.editAppearance {
-            oldPath = it.remove(BACKGROUND_IMAGE_KEY)
-            it.remove(PERSONAL_BACKGROUND_HIDDEN_KEY)
-            themePacks.resetSelection(it, ThemePackSlot.BACKGROUND)
+        mediaImporter.clear {
+            var oldPath: String? = null
+            themePacks.editAppearance {
+                oldPath = it.remove(BACKGROUND_IMAGE_KEY)
+                it.remove(PERSONAL_BACKGROUND_HIDDEN_KEY)
+                themePacks.resetSelection(it, ThemePackSlot.BACKGROUND)
+            }
+            oldPath
         }
-        oldPath?.let { runCatching { File(it).delete() } }
     }
 
     suspend fun setBackgroundAlpha(alpha: Float) {
         themePacks.editAppearance { themePacks.setBackgroundOpacity(it, alpha.coerceIn(MIN_ALPHA, MAX_ALPHA)) }
-    }
-
-    private fun extensionFor(uri: Uri): String = when (context.contentResolver.getType(uri)) {
-        "image/png" -> "png"
-        "image/webp" -> "webp"
-        else -> "jpg"
     }
 }

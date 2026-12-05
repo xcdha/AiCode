@@ -1982,6 +1982,13 @@ fun SettingsScreen(
         )
     }
 
+    val backgroundImportError by viewModel.backgroundImportError.collectAsStateWithLifecycle(initialValue = null)
+    LaunchedEffect(backgroundImportError) {
+        backgroundImportError?.let {
+            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+        }
+    }
+
     if (showBackgroundSheet) {
         BackgroundImageSheet(
             imagePath = backgroundImagePath,

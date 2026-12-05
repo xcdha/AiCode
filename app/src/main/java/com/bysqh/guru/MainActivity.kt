@@ -146,6 +146,7 @@ import com.bysqh.guru.feature.onboarding.presentation.OnboardingTargetRegistry
 import com.bysqh.guru.feature.settings.data.repository.KeepaliveSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.AppThemeMode
 import com.bysqh.guru.feature.settings.data.repository.AppearanceConfiguration
+import com.bysqh.guru.feature.settings.data.repository.BackgroundMediaKind
 import com.bysqh.guru.feature.settings.data.repository.ScreenOnSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.ThemePackRepository
 import com.bysqh.guru.feature.settings.presentation.SettingsViewModel
@@ -154,6 +155,9 @@ import com.bysqh.guru.feature.settings.presentation.UpdateCheckUiState
 import com.bysqh.guru.feature.settings.presentation.component.githubReleaseUrl
 import com.bysqh.guru.feature.settings.presentation.component.SettingsScreen
 import com.bysqh.guru.feature.settings.presentation.component.UpdateCheckDialog
+import com.bysqh.guru.feature.settings.presentation.component.AnimatedWebpBackgroundView
+import com.bysqh.guru.feature.settings.presentation.component.GifBackgroundView
+import com.bysqh.guru.feature.settings.presentation.component.VideoBackgroundView
 import com.bysqh.guru.feature.settings.presentation.component.decodeBackgroundBitmap
 import com.bysqh.guru.feature.settings.presentation.component.openUrl
 import com.bysqh.guru.feature.settings.presentation.component.settingsPageBackground
@@ -1926,10 +1930,44 @@ private fun BackgroundImageOverlay(path: String?, imageAlpha: Float, startupBitm
     if (imageAlpha <= 0f) return
     val overlayState by PluginOverlayController.state.collectAsStateWithLifecycle()
     if (overlayState.suppressBackground) return
-    val bitmap by key(imagePath) {
+    // 静态图保持原有采样解码路径；动图与视频在同一水印层内分流，透明度与挖洞只应用一次。
+    when (BackgroundMediaKind.fromPath(imagePath)) {
+        BackgroundMediaKind.IMAGE -> StaticBackgroundBitmap(
+            path = imagePath,
+            imageAlpha = imageAlpha,
+            startupBitmap = startupBitmap,
+            width = width,
+            height = height,
+            bounds = overlayState.bounds
+        )
+        BackgroundMediaKind.GIF -> GifBackgroundView(
+            path = imagePath,
+            modifier = Modifier.fillMaxSize().backgroundWithOverlayHoles(overlayState.bounds, imageAlpha)
+        )
+        BackgroundMediaKind.ANIMATED_WEBP -> AnimatedWebpBackgroundView(
+            path = imagePath,
+            modifier = Modifier.fillMaxSize().backgroundWithOverlayHoles(overlayState.bounds, imageAlpha)
+        )
+        BackgroundMediaKind.MP4 -> VideoBackgroundView(
+            path = imagePath,
+            modifier = Modifier.fillMaxSize().backgroundWithOverlayHoles(overlayState.bounds, imageAlpha)
+        )
+    }
+}
+
+@Composable
+private fun StaticBackgroundBitmap(
+    path: String,
+    imageAlpha: Float,
+    startupBitmap: ImageBitmap?,
+    width: Int,
+    height: Int,
+    bounds: List<PluginOverlayController.Bounds>
+) {
+    val bitmap by key(path) {
         produceState(startupBitmap, width, height) {
             val fullSize = withContext(Dispatchers.IO) {
-                decodeBackgroundBitmap(imagePath, width.coerceAtLeast(1), height.coerceAtLeast(1))
+                decodeBackgroundBitmap(path, width.coerceAtLeast(1), height.coerceAtLeast(1))
             }
             if (fullSize != null) value = fullSize
         }
@@ -1941,7 +1979,7 @@ private fun BackgroundImageOverlay(path: String?, imageAlpha: Float, startupBitm
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
-                .backgroundWithOverlayHoles(overlayState.bounds, imageAlpha)
+                .backgroundWithOverlayHoles(bounds, imageAlpha)
         )
     }
 }

@@ -99,25 +99,6 @@ class PluginHostPathsTest {
     }
 
     @Test
-    fun upstreamAicodeConfigPathsAliasTheGuruDirectoryForReadAndWrite() {
-        stubFile("$GURU/agents/config.json", size = 2)
-        every { fileAccess.readFile("$GURU/agents/config.json") } returns "{}"
-        assertEquals(
-            """{"content":"{}","size":2}""",
-            paths.read("~/.aicode/agents/config.json").toString()
-        )
-        assertEquals(
-            """{"content":"{}","size":2}""",
-            paths.read("$HOME/.aicode/agents/config.json").toString()
-        )
-
-        stubParent("$GURU/agents/new.md", "$GURU/agents")
-        every { fileAccess.writeFile("$GURU/agents/new.md", "new agent") } returns Unit
-        assertOk(paths.write("$HOME/.aicode/agents/new.md", "new agent"))
-        verify { fileAccess.writeFile("$GURU/agents/new.md", "new agent") }
-    }
-
-    @Test
     fun read_usesAbsolutePathsDirectly() {
         stubFile("$WORKSPACE/a.txt", size = 3)
         every { fileAccess.readFile("$WORKSPACE/a.txt") } returns "abc"

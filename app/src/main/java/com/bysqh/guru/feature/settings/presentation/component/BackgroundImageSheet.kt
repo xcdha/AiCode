@@ -3,7 +3,6 @@ package com.bysqh.guru.feature.settings.presentation.component
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.bysqh.guru.R
 import com.bysqh.guru.core.theme.Spacing
+import com.bysqh.guru.feature.settings.data.repository.BackgroundMediaKind
 import com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -82,13 +82,15 @@ internal fun BackgroundImageSheet(
 ) {
     val sheetState = rememberModalBottomSheetState()
     val context = LocalContext.current
+    // 静态图、GIF、动态 WebP、动态照片与 MP4 都从同一入口选择；格式按文件字节判定，不看扩展名。
     val imagePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia()
+        ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) onPickImage(uri) }
 
-    // 缩略图预览：按屏幕宽度采样，避免大图全量解码
-    val previewBitmap by produceState<ImageBitmap?>(initialValue = null, imagePath) {
-        value = imagePath?.let { path ->
+    // 缩略图预览：静态图按屏幕宽度采样解码；动图/视频在全局背景层实际播放，这里只提示类型。
+    val mediaKind = BackgroundMediaKind.fromPath(imagePath)
+    val previewBitmap by produceState<ImageBitmap?>(initialValue = null, imagePath, mediaKind) {
+        value = imagePath?.takeIf { mediaKind == BackgroundMediaKind.IMAGE }?.let { path ->
             withContext(Dispatchers.IO) {
                 decodeBackgroundBitmap(path, 1024, 1024)
             }
@@ -128,6 +130,18 @@ internal fun BackgroundImageSheet(
                         .clip(RoundedCornerShape(12.dp))
                 )
                 Spacer(Modifier.height(Spacing.lg))
+            } else if (imagePath != null) {
+                Text(
+                    text = when (mediaKind) {
+                        BackgroundMediaKind.GIF -> stringResource(R.string.settings_background_kind_gif)
+                        BackgroundMediaKind.MP4 -> stringResource(R.string.settings_background_kind_mp4)
+                        BackgroundMediaKind.ANIMATED_WEBP -> stringResource(R.string.settings_background_kind_animated_webp)
+                        BackgroundMediaKind.IMAGE -> stringResource(R.string.settings_background_kind_image)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = Spacing.md)
+                )
             }
 
             Row(
@@ -164,9 +178,7 @@ internal fun BackgroundImageSheet(
             ) {
                 Button(
                     onClick = {
-                        imagePicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
+                        imagePicker.launch(arrayOf("image/*", "video/mp4"))
                     },
                     modifier = Modifier.weight(1f)
                 ) {

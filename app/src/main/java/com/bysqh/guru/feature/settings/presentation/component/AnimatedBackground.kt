@@ -1,236 +1,459 @@
+@file:Suppress("DEPRECATION") // Movie is needed for animated GIF on minSdk 26.
+
 package com.bysqh.guru.feature.settings.presentation.component
 
-/*
- * [二开] 动态背景渲染层（GIF / MP4）。
- *
- * 上游只支持静态图片背景，本文件补上动图与视频背景的绘制，供 MainActivity 的全局背景层按
- * BackgroundSettingsRepository.Kind 分发调用。刻意独立成文件，不修改上游既有渲染逻辑，
- * 便于后续 rebase/merge 上游代码（冲突面为 0）。
- *
- * 实现要点：
- *  - 动图（GIF / 动图 WebP）：ImageDecoder 解成 AnimatedImageDrawable，用帧回调驱动 Compose 重绘。
- *  - MP4：不在本文件绘制，由 MainActivity 的 window 层 TextureView 承担（见 setWallpaperVideo）。
- */
-
+import android.content.Context
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.graphics.Movie
 import android.graphics.SurfaceTexture
-import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.media.MediaPlayer
 import android.os.Build
-import android.os.SystemClock
-import android.view.Surface
+import android.view.MotionEvent
 import android.view.TextureView
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.foundation.Canvas
+import android.view.View
+import androidx.annotation.DoNotInline
+import androidx.annotation.MainThread
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.File
+import kotlin.math.max
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * 动图背景（GIF / 动图 WebP）。
- *
- * 不用 android.graphics.Movie：Movie.draw() 画在硬件加速画布上不可靠，
- * setTime() 之后画出来的仍是首帧，表现就是「动图完全静止」。
- * 改用 ImageDecoder 解出的 AnimatedImageDrawable：解码器自己按帧调度，
- * 并通过 AnimationCallback 在每帧回调里递增计数，Canvas 读到该计数就重绘。
- *
- * @param path 应用私有目录下的动图绝对路径。
- * @param alpha 不透明度（与静态图共用同一套水印透明度）。
- * @param modifier 外层修饰符，通常无需传入。
+ * GIF in the existing Compose background layer. Movie requires this View's SOFTWARE canvas.
+ * Opacity and overlay holes belong exclusively to the caller's outer modifier.
+ * Remove from composition when hidden; an alpha-only change never recreates the decoder/view.
  */
+@MainThread
 @Composable
-internal fun GifBackgroundView(
-    path: String,
-    alpha: Float,
-    modifier: Modifier = Modifier
-) {
-    val drawable by produceState<Drawable?>(initialValue = null, path) {
-        value = withContext(Dispatchers.IO) { decodeAnimated(path) }
-    }
+internal fun GifBackgroundView(path: String, modifier: Modifier = Modifier) {
+    BackgroundAndroidView(path, modifier) { GifMovieBackgroundAndroidView(it) }
+}
 
-    val current = drawable ?: return
-
-    // 每帧递增一次；Canvas 在绘制阶段读它，从而持续重绘。
-    // AnimatedImageDrawable 自己按时间推进内部帧，这里只负责把「该重绘了」告诉 Compose。
-    // （Animatable2.AnimationCallback 只有开始/结束回调，没有逐帧回调，所以用 withFrameNanos。）
-    var frameTick by remember(current) { mutableIntStateOf(0) }
-
-    DisposableEffect(current) {
-        (current as? AnimatedImageDrawable)?.start()
-        onDispose { (current as? AnimatedImageDrawable)?.stop() }
-    }
-
-    LaunchedEffect(current) {
-        while (true) {
-            withFrameNanos { frameTick++ }
-        }
-    }
-
-    Canvas(
-        modifier = modifier
-            .fillMaxSize()
-            .alpha(alpha)
-    ) {
-        // 读一下让绘制阶段订阅帧计数。
-        @Suppress("UNUSED_EXPRESSION")
-        frameTick
-        val w = size.width.toInt().coerceAtLeast(1)
-        val h = size.height.toInt().coerceAtLeast(1)
-        if (current.bounds.width() != w || current.bounds.height() != h) {
-            current.setBounds(0, 0, w, h)
-        }
-        current.draw(drawContext.canvas.nativeCanvas)
-    }
+/** Muted, looping, asynchronous MediaPlayer rendered by a TextureView inside AndroidView. */
+@MainThread
+@Composable
+internal fun VideoBackgroundView(path: String, modifier: Modifier = Modifier) {
+    BackgroundAndroidView(path, modifier) { VideoTextureBackgroundAndroidView(it) }
 }
 
 /**
- * 解出动图。API 28+ 用 ImageDecoder（GIF 与动图 WebP 都支持）；
- * 更低版本退回静态首帧，保证不崩、至少能显示画面。
+ * API 28+: ImageDecoder + AnimatedImageDrawable with its real Drawable.Callback frame scheduling.
+ * API 26/27: BitmapFactory's static frame, or an empty transparent view if decoding is unsupported.
  */
-private fun decodeAnimated(path: String): Drawable? = runCatching {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        val source = ImageDecoder.createSource(File(path))
-        ImageDecoder.decodeDrawable(source) { decoder, _, _ ->
-            // 软件位图：避开硬件位图在自定义画布上的抽样问题。
+@MainThread
+@Composable
+internal fun AnimatedWebpBackgroundView(path: String, modifier: Modifier = Modifier) {
+    BackgroundAndroidView(path, modifier) { AnimatedWebpBackgroundAndroidView(it) }
+}
+
+internal interface BackgroundViewTarget {
+    fun setPath(path: String)
+    fun setResumed(resumed: Boolean)
+    fun dispose()
+}
+
+@Composable
+private fun <T> BackgroundAndroidView(
+    path: String,
+    modifier: Modifier,
+    createView: (Context) -> T
+) where T : View, T : BackgroundViewTarget {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    // Only the source/owner/context define resource identity, never opacity or other modifiers.
+    key(path, context, lifecycleOwner) {
+        val view = remember { createView(context) }
+        DisposableEffect(view, lifecycleOwner) {
+            val binding = BackgroundLifecycleBinding(
+                lifecycle = lifecycleOwner.lifecycle,
+                onResumed = view::setResumed,
+                onDestroy = view::dispose
+            )
+            onDispose {
+                binding.close()
+                view.dispose()
+            }
+        }
+        AndroidView(
+            factory = { view.also { it.setPath(path) } },
+            modifier = modifier.fillMaxSize(),
+            onReset = null,
+            onRelease = { it.dispose() },
+            update = { it.setPath(path) }
+        )
+    }
+}
+
+private fun View.configureAsPassiveBackground() {
+    isFocusable = false
+    isFocusableInTouchMode = false
+    isClickable = false
+    isLongClickable = false
+    isContextClickable = false
+    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE
+    contentDescription = null
+}
+
+/** Shared attachment/visibility gating without adding a container or a second composition layer. */
+@MainThread
+internal abstract class BackgroundCanvasAndroidView(context: Context) : View(context), BackgroundViewTarget {
+    private var path: String? = null
+    private var resumed = false
+    private var attached = false
+    private var active = false
+    protected var disposed = false
+        private set
+
+    init {
+        configureAsPassiveBackground()
+    }
+
+    final override fun dispatchTouchEvent(event: MotionEvent): Boolean = false
+
+    final override fun setPath(path: String) {
+        if (disposed || this.path == path) return
+        this.path = path
+        onPathChanged(path)
+    }
+
+    final override fun setResumed(resumed: Boolean) {
+        if (disposed) return
+        this.resumed = resumed
+        updateActive()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        attached = true
+        updateActive()
+    }
+
+    override fun onDetachedFromWindow() {
+        attached = false
+        updateActive()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        updateActive()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        updateActive()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        updateActive()
+    }
+
+    final override fun dispose() {
+        if (disposed) return
+        disposed = true
+        updateActive()
+        onDisposeMedia()
+    }
+
+    private fun updateActive() {
+        val next = !disposed && resumed && attached && isShown &&
+            windowVisibility == VISIBLE && width > 0 && height > 0
+        if (active == next) return
+        active = next
+        onActiveChanged(next)
+    }
+
+    protected abstract fun onPathChanged(path: String)
+    protected abstract fun onActiveChanged(active: Boolean)
+    protected abstract fun onDisposeMedia()
+}
+
+@MainThread
+internal class GifMovieBackgroundAndroidView(
+    context: Context,
+    private val decodeDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val decode: (String) -> Movie? = ::decodeGifMovie
+) : BackgroundCanvasAndroidView(context) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val playback = GifBackgroundPlayback(HandlerBackgroundFrameScheduler(), ::invalidate)
+    private var movie: Movie? = null
+    private var generation = 0L
+
+    init {
+        setLayerType(LAYER_TYPE_SOFTWARE, null)
+    }
+
+    override fun onPathChanged(path: String) {
+        val ticket = ++generation
+        movie = null
+        playback.setMovie(null)
+        invalidate()
+        if (path.isBlank()) return
+        scope.launch {
+            val decoded = withContext(decodeDispatcher) { runCatching { decode(path) }.getOrNull() }
+            if (!disposed && generation == ticket) {
+                movie = decoded
+                playback.setMovie(decoded)
+            }
+        }
+    }
+
+    override fun onActiveChanged(active: Boolean) = playback.setActive(active)
+
+    override fun onDisposeMedia() {
+        generation++
+        // Decoders finish naturally so late Drawable results can be explicitly released.
+        playback.close()
+        movie = null
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val current = movie ?: return
+        canvas.drawBackgroundCenterCrop(width, height, current.width(), current.height()) {
+            current.draw(canvas, 0f, 0f)
+        }
+    }
+}
+
+private fun decodeGifMovie(path: String): Movie? = File(path).inputStream().use { Movie.decodeStream(it) }
+
+@MainThread
+internal class AnimatedWebpBackgroundAndroidView(
+    context: Context,
+    private val decodeDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val decode: (String) -> Drawable? = { decodeWebpDrawable(context, it) }
+) : BackgroundCanvasAndroidView(context) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val playback = AnimatedBackgroundDrawablePlayback(HandlerBackgroundFrameScheduler(), ::invalidate)
+    private var drawable: Drawable? = null
+    private var generation = 0L
+
+    override fun onPathChanged(path: String) {
+        val ticket = ++generation
+        // Do not cancel blocking platform decoders: a cancelled withContext can drop a successfully
+        // decoded native drawable before the main thread gets its ownership. Stale generations finish
+        // normally, then this main-thread continuation explicitly detaches their callbacks.
+        playback.setDrawable(null)
+        drawable = null
+        invalidate()
+        if (path.isBlank()) return
+        scope.launch {
+            val decoded = withContext(decodeDispatcher) { runCatching { decode(path) }.getOrNull() }
+            if (!disposed && generation == ticket) {
+                drawable = decoded
+                playback.setDrawable(decoded)
+            } else {
+                releaseBackgroundDrawable(decoded)
+            }
+        }
+    }
+
+    override fun onActiveChanged(active: Boolean) = playback.setActive(active)
+
+    override fun onDisposeMedia() {
+        generation++
+        // A blocking decoder may be mid-call; let it finish so its late Drawable can be released.
+        playback.close()
+        drawable = null
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val current = drawable ?: return
+        val sourceWidth = current.intrinsicWidth.takeIf { it > 0 } ?: width
+        val sourceHeight = current.intrinsicHeight.takeIf { it > 0 } ?: height
+        canvas.drawBackgroundCenterCrop(width, height, sourceWidth, sourceHeight) {
+            current.setBounds(0, 0, sourceWidth, sourceHeight)
+            current.draw(canvas)
+        }
+    }
+}
+
+private fun decodeWebpDrawable(context: Context, path: String): Drawable? {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) return WebpDecoderApi28.decode(path)
+    return BitmapFactory.decodeFile(path)?.let { BitmapDrawable(context.resources, it) }
+}
+
+@RequiresApi(Build.VERSION_CODES.P)
+private object WebpDecoderApi28 {
+    @DoNotInline
+    fun decode(path: String): Drawable =
+        ImageDecoder.decodeDrawable(ImageDecoder.createSource(File(path))) { decoder, _, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
-    } else {
-        BitmapDrawable(null, BitmapFactory.decodeFile(path))
-    }
-}.getOrNull()
+}
 
-/**
- * MP4 视频背景：静音 + 循环播放，覆盖全屏。
- *
- * 用 TextureView（而非 SurfaceView）是为了能参与 Compose 的图层合成，透明度才能生效。
- *
- * @param path 应用私有目录下的 MP4 绝对路径。
- * @param alpha 不透明度（与静态图共用同一套 0~0.2 的水印透明度）。
- * @param modifier 外层修饰符，通常无需传入。
- */
-@Composable
-internal fun VideoBackgroundView(
-    path: String,
-    alpha: Float,
-    modifier: Modifier = Modifier
+private inline fun Canvas.drawBackgroundCenterCrop(
+    viewportWidth: Int,
+    viewportHeight: Int,
+    sourceWidth: Int,
+    sourceHeight: Int,
+    draw: () -> Unit
 ) {
-    // Surface 由 TextureView 的回调产出，MediaPlayer 依赖它才能出画面。
-    var surface by remember(path) { mutableStateOf<Surface?>(null) }
-    // [二开] 纹理重建期间（如抽屉弹出导致重新布局）TextureView 会短暂空白，
-    // 用销毁前抓到的最后一帧兜底，避免整屏闪白。
-    var lastFrame by remember(path) { mutableStateOf<ImageBitmap?>(null) }
+    if (viewportWidth <= 0 || viewportHeight <= 0 || sourceWidth <= 0 || sourceHeight <= 0) return
+    val scale = max(viewportWidth.toFloat() / sourceWidth, viewportHeight.toFloat() / sourceHeight)
+    val checkpoint = save()
+    try {
+        clipRect(0, 0, viewportWidth, viewportHeight)
+        translate((viewportWidth - sourceWidth * scale) / 2f, (viewportHeight - sourceHeight * scale) / 2f)
+        this.scale(scale, scale)
+        draw()
+    } finally {
+        restoreToCount(checkpoint)
+    }
+}
 
-    DisposableEffect(path, surface) {
-        val target = surface
-        if (target == null) {
-            // 纹理还没就绪：先不建播放器，等回调把 surface 填进来后本效应会重跑。
-            onDispose { }
-        } else {
-            val player = MediaPlayer()
-            runCatching {
-                player.setDataSource(path)
-                player.setSurface(target)
-                player.isLooping = true
-                player.setVolume(0f, 0f)
-                player.setOnPreparedListener { it.start() }
-                // 解码失败时吞掉错误，避免 MediaPlayer 抛 ANR 级异常拖垮界面。
-                player.setOnErrorListener { _, _, _ -> true }
-                player.prepareAsync()
-            }
-            onDispose {
-                runCatching {
-                    player.stop()
-                    player.release()
-                }
-            }
-        }
+@MainThread
+internal class VideoTextureBackgroundAndroidView(
+    context: Context,
+    playerFactory: () -> BackgroundVideoPlayer = { AndroidBackgroundVideoPlayer() },
+    private val surfaceFactory: (SurfaceTexture) -> BackgroundVideoSurface = ::TextureBackgroundVideoSurface
+) : TextureView(context), BackgroundViewTarget, TextureView.SurfaceTextureListener {
+    private var disposed = false
+    private var attached = false
+    private var path: String? = null
+    private var boundTexture: SurfaceTexture? = null
+    private var videoWidth = 0
+    private var videoHeight = 0
+    private val cropMatrix = Matrix()
+    private val controller = VideoBackgroundController(playerFactory) { width, height ->
+        videoWidth = width
+        videoHeight = height
+        updateCenterCrop()
     }
 
-    DisposableEffect(path) {
-        onDispose {
-            surface?.release()
-            surface = null
-        }
+    init {
+        configureAsPassiveBackground()
+        isOpaque = false
+        surfaceTextureListener = this
     }
 
-    // alpha 会给父节点加硬件层，TextureView 画进硬件层会闪白。
-    // 背景视频始终按原亮度画，可见度只由上面的遮罩控制。
-    if (alpha <= 0f) return
-    Box(modifier = modifier.fillMaxSize()) {
-        lastFrame?.let { frame ->
-            Image(
-                bitmap = frame,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean = false
+
+    override fun setPath(path: String) {
+        if (disposed || this.path == path) return
+        this.path = path
+        boundTexture = null
+        videoWidth = 0
+        videoHeight = 0
+        controller.setPath(path)
+        updateCenterCrop()
+        if (attached && isAvailable) surfaceTexture?.let(::bindSurface)
+    }
+
+    override fun setResumed(resumed: Boolean) = controller.setResumed(resumed)
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        attached = true
+        updateVisible()
+        if (isAvailable) surfaceTexture?.let(::bindSurface)
+    }
+
+    override fun onDetachedFromWindow() {
+        attached = false
+        controller.setVisible(false)
+        boundTexture = null
+        controller.detachSurface()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        updateVisible()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        updateVisible()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        updateVisible()
+        updateCenterCrop()
+    }
+
+    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+        if (!disposed && attached) bindSurface(surface)
+    }
+
+    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+        if (boundTexture === surface) updateCenterCrop()
+    }
+
+    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+        if (boundTexture === surface) {
+            boundTexture = null
+            controller.detachSurface()
+        }
+        // TextureView, not the player or this View, releases the SurfaceTexture.
+        return true
+    }
+
+    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+
+    override fun dispose() {
+        if (disposed) return
+        disposed = true
+        boundTexture = null
+        surfaceTextureListener = null
+        controller.close()
+    }
+
+    private fun bindSurface(texture: SurfaceTexture) {
+        if (disposed || boundTexture === texture) return
+        boundTexture = null
+        controller.detachSurface()
+        val surface = try {
+            surfaceFactory(texture)
+        } catch (_: Exception) {
+            return
+        }
+        boundTexture = texture
+        controller.attachSurface(surface)
+        updateCenterCrop()
+    }
+
+    private fun updateVisible() {
+        // Short-circuit attachment guards callbacks dispatched by the framework constructor.
+        if (!attached) return
+        controller.setVisible(!disposed && isShown && windowVisibility == VISIBLE && width > 0 && height > 0)
+    }
+
+    private fun updateCenterCrop() {
+        if (!attached || width <= 0 || height <= 0) return
+        cropMatrix.reset()
+        if (videoWidth > 0 && videoHeight > 0) {
+            val crop = max(width.toFloat() / videoWidth, height.toFloat() / videoHeight)
+            cropMatrix.setScale(
+                videoWidth * crop / width,
+                videoHeight * crop / height,
+                width / 2f,
+                height / 2f
             )
         }
-
-        AndroidView(
-            factory = { context ->
-                val view = TextureView(context)
-                view.apply {
-                    // 背景层只负责显示，不抢焦点、不拦截触摸，正文区域依旧可正常滚动点击。
-                    isFocusable = false
-                    isFocusableInTouchMode = false
-                    // 纹理空白时让下方的最后一帧透出来
-                    isOpaque = false
-                    var lastCaptureMs = 0L
-                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(
-                            surfaceTexture: SurfaceTexture,
-                            width: Int,
-                            height: Int
-                        ) {
-                            surface = Surface(surfaceTexture)
-                        }
-
-                        override fun onSurfaceTextureSizeChanged(
-                            surfaceTexture: SurfaceTexture,
-                            width: Int,
-                            height: Int
-                        ) = Unit
-
-                        override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
-                            surface?.release()
-                            surface = null
-                            // true 表示由系统回收 SurfaceTexture，这里已先释放自建的 Surface。
-                            return true
-                        }
-
-                        override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) {
-                            // 销毁回调里 bitmap 常常已经是空的，播放中间隔抓一帧才能兜住闪白。
-                            val now = SystemClock.uptimeMillis()
-                            if (lastFrame != null && now - lastCaptureMs < 1500L) return
-                            lastCaptureMs = now
-                            lastFrame = runCatching { view.bitmap?.asImageBitmap() }.getOrNull() ?: lastFrame
-                        }
-                    }
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+        setTransform(cropMatrix)
     }
 }

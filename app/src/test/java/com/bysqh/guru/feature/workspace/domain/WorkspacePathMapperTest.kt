@@ -84,17 +84,8 @@ class WorkspacePathMapperTest {
     }
 
     @Test
-    fun toHostFile_guruRoot_mapsToGuruDir() {
+    fun toHostFile_guruRoot_mapsToAicodeDir() {
         assertEquals(File(guruDir), newMapper().toHostFile("/root/.guru"))
-    }
-
-    @Test
-    fun toHostFile_upstreamAicodeRootAliasesSameGuruDir() {
-        assertEquals(File(guruDir), newMapper().toHostFile("/root/.aicode"))
-        assertEquals(
-            File(guruDir, "agents/config.json"),
-            newMapper().toHostFile("/root/.aicode/agents/config.json")
-        )
     }
 
     @Test

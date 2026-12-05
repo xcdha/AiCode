@@ -208,26 +208,13 @@ class PluginHostPaths(
             return if (suffix.isEmpty()) root else "$root/$suffix"
         }
         val expanded = homeResolver.expandHome(raw)
-        val canonicalConfigPath = normalizeUpstreamConfigAlias(expanded)
-        val absolute = if (canonicalConfigPath.startsWith("/")) {
-            canonicalConfigPath
+        val absolute = if (expanded.startsWith("/")) {
+            expanded
         } else {
-            workspaceRoot().trimEnd('/') + "/" + canonicalConfigPath
+            workspaceRoot().trimEnd('/') + "/" + expanded
         }
         if (absolute.length > MAX_PATH_LENGTH) throw PluginHostException("PATH_INVALID", "path too long")
         return absolute
-    }
-
-    /** Keep upstream plugins' ~/.aicode paths on the same persistent host directory as Guru's ~/.guru. */
-    private fun normalizeUpstreamConfigAlias(path: String): String {
-        val home = homeResolver.home().trimEnd('/')
-        val upstreamRoot = "$home/.aicode"
-        val guruRoot = homeResolver.guruRoot().trimEnd('/')
-        return when {
-            path == upstreamRoot -> guruRoot
-            path.startsWith("$upstreamRoot/") -> guruRoot + path.removePrefix(upstreamRoot)
-            else -> path
-        }
     }
 
     /** `data://` 是插件自己的根，只允许其下的普通段，防止用 `..` 逃到数据目录之外。 */

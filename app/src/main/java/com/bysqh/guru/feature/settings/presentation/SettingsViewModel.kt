@@ -126,9 +126,12 @@ import com.bysqh.guru.feature.settings.domain.repository.AIProviderRepository
 import com.bysqh.guru.feature.terminal.data.repository.TerminalSettings
 import com.bysqh.guru.feature.terminal.data.repository.TerminalSettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -137,6 +140,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -2819,9 +2823,20 @@ class SettingsViewModel @Inject constructor(
 
     fun setBackgroundImage(uri: Uri) {
         viewModelScope.launch {
-            backgroundSettingsRepository.setBackgroundImage(uri)
+            // 导入失败（格式不支持、损坏、超限、读取失败）在设置页提示，且保留原背景不变。
+            try {
+                backgroundSettingsRepository.setBackgroundImage(uri)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: IOException) {
+                _backgroundImportError.emit(error.message ?: "背景导入失败")
+            }
         }
     }
+
+    /** 一次性背景导入错误提示；设置页消费后立即清空。 */
+    private val _backgroundImportError = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val backgroundImportError: SharedFlow<String> = _backgroundImportError.asSharedFlow()
 
     /** 移除背景图。 */
     fun clearBackgroundImage() {
