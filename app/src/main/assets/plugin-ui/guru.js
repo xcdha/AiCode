@@ -621,6 +621,8 @@
         document.documentElement.style.setProperty(key, variables[key]);
       });
       try {
+        // 上游插件订阅 aicode:theme；Guru 名称仅作为附加别名。
+        window.dispatchEvent(new CustomEvent('aicode:theme', { detail: variables || {} }));
         window.dispatchEvent(new CustomEvent('guru:theme', { detail: variables || {} }));
       } catch (e) {
         // 旧 WebView 不支持 CustomEvent 时忽略。

@@ -287,12 +287,21 @@ class ContainerInstaller @Inject constructor(
     val guruDir: File
         get() = File(context.filesDir, "guru")
 
-    /** 把 [guruDir] 下的宿主文件映射为容器内路径；`.guru` 绑定到 `/root/.guru`。 */
+    /**
+     * 把配置根文件映射为容器内路径。新插件统一使用 `/root/.guru`；
+     * 为上游旧插件返回 `/root/.aicode`，该路径绑定到同一个 [guruDir] 宿主目录。
+     */
     fun containerPathFor(file: File): String {
         val root = guruDir.canonicalFile
         val relative = runCatching { file.canonicalFile.relativeTo(root) }.getOrNull()
             ?: return file.absolutePath
-        return "/root/.guru/" + relative.invariantSeparatorsPath
+        val path = relative.invariantSeparatorsPath
+        val legacyNames = setOf("agents", "skills", "prompts", "prompts.custom", "roles", "memory", "mcp.json")
+        return if (path == "mcp.json" || path.substringBefore('/').substringBefore('.') in legacyNames) {
+            "/root/.aicode/$path"
+        } else {
+            "/root/.guru/$path"
+        }
     }
 
     /**

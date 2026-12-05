@@ -73,6 +73,9 @@ jobs:
       - name: Check plugin page bridge
         run: node scripts/check-page-bridge.mjs
 
+      - name: Test plugin SDK and upstream UI compatibility
+        run: node --test scripts/test-plugin-sdk.cjs scripts/test-plugin-ui.cjs
+
       # 插件清单校验：用 plugins/schema/plugin.schema.json 校验仓库内所有 plugin.json，
       # 字段写错在 CI 就暴露，不用等装到设备上被 PluginManifestParser 拒绝。
       - name: Check plugin manifests

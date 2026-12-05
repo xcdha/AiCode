@@ -169,7 +169,7 @@ internal object PluginWebViewFactory {
         }
     }
 
-    private class HostUiAssetHandler(
+    internal class HostUiAssetHandler(
         private val context: Context,
         private val variables: () -> Map<String, String>
     ) : WebViewAssetLoader.PathHandler {
@@ -185,11 +185,9 @@ internal object PluginWebViewFactory {
                     setResponseHeaders(mapOf("Cache-Control" to "no-store"))
                 }
             }
-            if (path.isBlank() || path.startsWith("/") || path.split('/').any { it == ".." || it == "." }) {
-                return null
-            }
-            val bytes = cachedBytes(path) ?: return null
-            return webResource(mimeOf(path), bytes)
+            val assetPath = resolveHostUiAssetPath(path) ?: return null
+            val bytes = cachedBytes(assetPath) ?: return null
+            return webResource(mimeOf(assetPath), bytes)
         }
 
         private fun cachedBytes(path: String): ByteArray? {
@@ -270,6 +268,18 @@ internal object PluginWebViewFactory {
             entries.clear()
             totalBytes = 0
         }
+    }
+}
+
+/** 上游插件使用的公共 URL 属于 SDK 契约；资源品牌改名只改变 APK 内的文件名。 */
+internal fun resolveHostUiAssetPath(path: String): String? {
+    if (path.isBlank() || path.startsWith("/") || path.split('/').any { it == ".." || it == "." }) {
+        return null
+    }
+    return when (path) {
+        "aicode.js" -> "guru.js"
+        "aicode-ui-vue.js" -> "guru-ui-vue.js"
+        else -> path
     }
 }
 

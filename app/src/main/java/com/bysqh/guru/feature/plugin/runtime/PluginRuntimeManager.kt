@@ -388,6 +388,9 @@ class PluginRuntimeManager @Inject constructor(
             put("AICODE_PLUGIN_ID", pluginId)
             put("AICODE_PLUGIN_VERSION", version)
             put("AICODE_DATA_DIR", dataDir)
+            // Upstream plugins resolve ~/.aicode through this public environment variable.
+            // The old and Guru paths are both bind-mounted to the same host guruDir.
+            put("AICODE_HOME", "/root/.guru")
             put("AICODE_WORKSPACE", wsRoot)
             if (ipc != null) {
                 put("AICODE_IPC_SOCKET", ipc.containerSockPath)

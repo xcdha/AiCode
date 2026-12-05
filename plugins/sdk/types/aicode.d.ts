@@ -988,7 +988,7 @@ export interface AicodeBridge {
   applyTheme(variables: Record<string, string | number>): void;
 }
 
-/** 宿主注入的组件库全局对象（`/__aicode/aicode-ui-vue.js`）。 */
+/** 宿主注入的组件库全局对象（旧 URL `__aicode/aicode-ui-vue.js`，资产改名只映射内部文件）。 */
 export interface AicodeUI {
   install(app: unknown): void;
   renderMarkdown(text: string): string;
@@ -996,12 +996,19 @@ export interface AicodeUI {
   components: Record<string, unknown>;
 }
 
+/** Guru is an additive alias; upstream Aicode names remain the public compatibility contract. */
+export type GuruUI = AicodeUI;
+
 declare global {
   const aicode: AicodeBridge;
+  const guru: AicodeBridge;
   const AicodeUI: AicodeUI;
+  const GuruUI: GuruUI;
 
   interface Window {
     aicode: AicodeBridge;
+    guru: AicodeBridge;
     AicodeUI?: AicodeUI;
+    GuruUI?: GuruUI;
   }
 }

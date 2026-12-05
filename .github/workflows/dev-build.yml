@@ -120,6 +120,20 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x ./gradlew
 
+      - name: Check plugin SDK and upstream UI compatibility
+        run: |
+          python3 scripts/check_migrations.py
+          node scripts/check-host-methods.mjs
+          node scripts/check-page-bridge.mjs
+          node --test scripts/test-plugin-sdk.cjs scripts/test-plugin-ui.cjs
+
+      - name: Test plugin WebView asset aliases and page security
+        run: >-
+          ./gradlew :app:testArmsoloReleaseUnitTest
+          --tests 'com.bysqh.guru.feature.plugin.presentation.PluginHostUiAssetsTest'
+          --tests 'com.bysqh.guru.feature.plugin.presentation.PluginWebSecurityTest'
+          --stacktrace
+
       - name: Build arm64 Release APK
         run: ./gradlew :app:assembleArmsoloRelease --stacktrace
 

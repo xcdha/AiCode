@@ -42,8 +42,9 @@ class WorkspacePathMapper @Inject constructor(
     companion object {
         /** AI 看到的工作区根路径。用 `~` 形式让提示词/工具描述更自然，内部用 [resolvedContainerRoot] 展开后匹配。 */
         const val CONTAINER_ROOT = "~/workspace"
-        /** AI 配置目录在容器内的路径，绑定到宿主 [ContainerInstaller.guruDir]（独立于 rootfs）。 */
+        /** Guru AI 配置根；向上游旧插件保留同一宿主目录的 /root/.aicode 别名。 */
         const val AICODE_ROOT = "/root/.guru"
+        const val LEGACY_AICODE_ROOT = "/root/.aicode"
 
         /**
          * 文件树「+」添加的本机文件夹在路径空间中的虚拟根。
@@ -127,7 +128,7 @@ class WorkspacePathMapper @Inject constructor(
     /**
      * 把 AI 提供的路径解析为宿主真实文件。兼容以下写法：
      * - 容器绝对路径 `~/workspace[/…]`（或展开后的 `$HOME/workspace[/…]`）→ 映射到宿主工作区；
-     * - 容器绝对路径 `/root/.guru[/…]` → 映射到宿主 AI 配置目录（skill / mcp.json，独立于 rootfs）；
+     * - 容器绝对路径 `/root/.guru[/…]` 与上游插件旧路径 `/root/.aicode[/…]` → 映射到同一宿主配置目录；
      * - 其它容器绝对路径 `/etc/…`、`/root/…` → 映射到 rootfs 内对应文件（容器系统文件）；
      * - 相对路径 `src/Main.kt` → 挂到宿主工作区根下；
      *
@@ -149,8 +150,10 @@ class WorkspacePathMapper @Inject constructor(
         val file = when {
             p == wsRoot || p == "$wsRoot/" || p == CONTAINER_ROOT || p == "$CONTAINER_ROOT/" -> root
             p.startsWith("$wsRoot/") -> File(root, p.removePrefix("$wsRoot/"))
-            p == AICODE_ROOT || p == "$AICODE_ROOT/" -> guruRoot()
+            p == AICODE_ROOT || p == "$AICODE_ROOT/" ||
+                p == LEGACY_AICODE_ROOT || p == "$LEGACY_AICODE_ROOT/" -> guruRoot()
             p.startsWith("$AICODE_ROOT/") -> File(guruRoot(), p.removePrefix("$AICODE_ROOT/"))
+            p.startsWith("$LEGACY_AICODE_ROOT/") -> File(guruRoot(), p.removePrefix("$LEGACY_AICODE_ROOT/"))
             else -> mountedHostFile(p)
                 ?: if (p.startsWith("/")) File(rootfsRoot(), p.removePrefix("/")) else File(root, p)
         }

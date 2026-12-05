@@ -1,9 +1,9 @@
 /**
  * AiCode 插件页面组件库（`/__aicode/aicode-ui-vue.js`）的模板类型声明。
  *
- * 组件库在运行时挂到全局 `window.AicodeUI`，页面通过 `app.use(AicodeUI)` 注册。
+ * 组件库在运行时挂到全局 `window.AicodeUI`，另提供增量 `GuruUI` 别名，存量插件的 `AicodeUI` 保持不变。
  * 本文件由 `@jieapi/plugin-sdk/page/vue` 导出，把同名组件并入 Vue 的 `GlobalComponents`，
- * 让 Volar / vue-tsc 在模板里补全 `<AicodeButton>`、`<aicode-button>` 等标签与它们的 props。
+ * 让 Volar / vue-tsc 在模板里补全 `<AicodeButton>` / `<aicode-button>` 与 `<GuruButton>` / `<guru-button>` 等标签和 props。
  *
  * 需要项目安装 `vue`（仅用于类型，构建时仍使用 `/__aicode/vue.global.prod.js`）。
  */
@@ -180,6 +180,53 @@ declare module 'vue' {
       'update:modelValue': (value: boolean) => void;
     }>;
     AicodeDialog: AicodeComponent<AicodeDialogProps, {
+      'update:modelValue': (value: boolean) => void;
+      confirm: () => void;
+      cancel: () => void;
+    }>;
+
+    // Guru labels are additive aliases; existing Aicode component labels remain compatible.
+    GuruBadge: DefineComponent<AicodeBadgeProps>;
+    GuruCard: DefineComponent;
+    GuruGroup: AicodeComponent<AicodeGroupProps, {
+      'update:expanded': (expanded: boolean) => void;
+    }>;
+    GuruRow: AicodeComponent<AicodeRowProps, {
+      click: (event: MouseEvent) => void;
+    }>;
+    GuruField: DefineComponent<AicodeFieldProps>;
+    GuruSegmented: AicodeComponent<AicodeSegmentedProps, {
+      'update:modelValue': (value: string) => void;
+    }>;
+    GuruButton: AicodeComponent<AicodeButtonProps, {
+      click: (event: MouseEvent) => void;
+    }>;
+    GuruEmpty: DefineComponent<AicodeEmptyProps>;
+    GuruMarkdown: DefineComponent<AicodeMarkdownProps>;
+    GuruIconButton: AicodeComponent<AicodeIconButtonProps, {
+      click: (event: MouseEvent) => void;
+    }>;
+    GuruSwipeRow: AicodeComponent<AicodeSwipeRowProps, {
+      delete: () => void;
+    }>;
+    GuruSwitch: AicodeComponent<AicodeSwitchProps, {
+      'update:modelValue': (value: boolean) => void;
+    }>;
+    GuruInput: AicodeComponent<AicodeInputProps, {
+      'update:modelValue': (value: string) => void;
+    }>;
+    GuruTextarea: AicodeComponent<AicodeTextareaProps, {
+      'update:modelValue': (value: string) => void;
+    }>;
+    GuruSelect: AicodeComponent<AicodeSelectProps, {
+      'update:modelValue': (value: string) => void;
+    }>;
+    GuruDivider: DefineComponent<AicodeDividerProps>;
+    GuruInfoRow: DefineComponent<AicodeInfoRowProps>;
+    GuruBottomSheet: AicodeComponent<AicodeBottomSheetProps, {
+      'update:modelValue': (value: boolean) => void;
+    }>;
+    GuruDialog: AicodeComponent<AicodeDialogProps, {
       'update:modelValue': (value: boolean) => void;
       confirm: () => void;
       cancel: () => void;

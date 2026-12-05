@@ -807,6 +807,10 @@ class LinuxContainerEngine @Inject constructor(
         val guruDir = containerInstaller.guruDir.apply { mkdirs() }
         argv.add("-b")
         argv.add("${guruDir.absolutePath}:/root/.guru")
+        // Old upstream plugin bundles contain absolute ~/.aicode paths; alias the exact same
+        // host directory so old reads/writes and Guru-native paths share one data store.
+        argv.add("-b")
+        argv.add("${guruDir.absolutePath}:/root/.aicode")
         for (b in profile.extraBindings) {
             argv.add("-b")
             argv.add(if (':' in b) b else "$b:$b")
@@ -861,6 +865,9 @@ class LinuxContainerEngine @Inject constructor(
         val guruDir = containerInstaller.guruDir.apply { mkdirs() }
         argv.add("-b")
         argv.add("${guruDir.absolutePath}:/root/.guru")
+        // Preserve the upstream plugin path as an alias to the same persistent host directory.
+        argv.add("-b")
+        argv.add("${guruDir.absolutePath}:/root/.aicode")
 
         // profile 的额外绑定与参数：内置与导入容器默认也在此注入（见 ContainerProfile.DEFAULT_PROOT_ARGS），
         // 与用户手动添加同一条路径，保证参数落在 argv 末尾。
