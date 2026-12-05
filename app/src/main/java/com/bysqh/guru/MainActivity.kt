@@ -1671,12 +1671,16 @@ fun AppNavigation(
     } else {
         ModalNavigationDrawer(
             drawerState = drawerState,
+            // 有背景时也要遮罩：右侧内容与抽屉同为浅色时，没有遮罩就分不出层次。
+            scrimColor = Color.Black.copy(alpha = 0.32f),
             // 仅在聊天页启用手势滑出；其他页面禁止（但已打开时始终可关闭）。
             gesturesEnabled = currentRoute == "chat" || drawerState.isOpen,
             drawerContent = {
                 ModalDrawerSheet(
                     drawerShape = RectangleShape,
-                    drawerContainerColor = settingsPageBackground(),
+                    // 抽屉用实底（卡片色）：页面底色在有背景时是透明的，沿用会让抽屉变全透，
+                    // 主界面的标题、输入框、底部工具栏会直接叠在抽屉内容上。
+                    drawerContainerColor = MaterialTheme.colorScheme.surface,
                     drawerTonalElevation = 0.dp,
                     modifier = Modifier.width(drawerWidth())
                 ) {
