@@ -39,7 +39,7 @@ Hooks 使插件可在 AI 运行的固定节点接收通知，或在工具执行�
 | `backup.export.before` | 一次备份准备写入归档前；需声明 `contributes.backup` 并由使用者授权 |
 | `backup.import.finished` | 一次还原完成、插件区段已解到暂存目录后；需声明 `contributes.backup` 并由使用者授权 |
 
-只读事件的 payload 不包含消息正文、工具参数、工具结果和模型输出。`chat.*` 仅开放当前工作区的宿主会话，不把外部会话源内部的变更当作本地写入。`app.foreground.changed`、`workspace.changed` 与 `chat.*` 也可由可见插件页面通过 `aicode.events.on` 监听，无需声明运行时 Hook。事件是异步通知，不作为历史记录；第一次打开或恢复时应通过相应接口读取当前状态。旧版本宿主不会接受清单中未识别的事件名。
+只读事件的 payload 不包含消息正文、工具参数、工具结果和模型输出。`chat.*` 仅开放当前工作区的宿主会话，不把外部会话源内部的变更当作本地写入。`app.foreground.changed`、`workspace.changed` 与 `chat.*` 也可由可见插件页面通过 `guru.events.on` 监听，无需声明运行时 Hook。事件是异步通知，不作为历史记录；第一次打开或恢复时应通过相应接口读取当前状态。旧版本宿主不会接受清单中未识别的事件名。
 
 `plugin.installed` 与 `plugin.enabled` 异步派发，不阻塞安装或启用。`plugin.uninstalled` 与 `plugin.disabled` 在状态变更前同步等待，给插件清理自己数据的机会；单次最多等待 10 秒，超时或失败后继续卸载/停用，插件不能阻止操作。这四个事件只派发给事件对应的插件，不广播给其他插件。
 
@@ -69,7 +69,7 @@ const handlers = {
   },
   'hooks.onImport': async (payload) => {
     const file = await hostCall('host.fs.read', {path: payload.dir + '/global/memory/note.md'});
-    await hostCall('host.fs.write', {path: '~/.aicode/memory/note.md', content: file.content});
+    await hostCall('host.fs.write', {path: '~/.guru/memory/note.md', content: file.content});
     return {logs: [`restored ${payload.files} files`]};
   }
 };

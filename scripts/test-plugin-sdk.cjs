@@ -6,7 +6,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-const sdkPath = path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'plugin-ui', 'aicode.js');
+const sdkPath = path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'plugin-ui', 'guru.js');
 const sdkSource = fs.readFileSync(sdkPath, 'utf8');
 
 function loadSdk(onPost) {

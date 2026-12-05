@@ -21,7 +21,7 @@
       try {
         handler(message);
       } catch (e) {
-        console.error('aicode: overlay handler failed', e);
+        console.error('guru: overlay handler failed', e);
       }
     });
   };
@@ -38,7 +38,7 @@
       try {
         handler(event);
       } catch (e) {
-        console.error('aicode: event handler failed', e);
+        console.error('guru: event handler failed', e);
       }
     });
   };
@@ -50,7 +50,7 @@
       try {
         if (snapshot[i]() === true) return true;
       } catch (e) {
-        console.error('aicode: back handler failed', e);
+        console.error('guru: back handler failed', e);
       }
     }
     return false;
@@ -74,7 +74,7 @@
       return;
     }
 
-    var error = new Error((data && data.error && data.error.message) || 'aicode error');
+    var error = new Error((data && data.error && data.error.message) || 'guru error');
     error.code = (data && data.error && data.error.code) || 'INTERNAL';
     entry.reject(error);
   };
@@ -83,7 +83,7 @@
     return new Promise(function (resolve, reject) {
       var bridge = window.__aicodeBridge;
       if (!bridge) {
-        reject(new Error('aicode bridge unavailable'));
+        reject(new Error('guru bridge unavailable'));
         return;
       }
 
@@ -406,7 +406,7 @@
                 try {
                   onEvent(event);
                 } catch (e) {
-                  console.error('aicode: model event handler failed', e);
+                  console.error('guru: model event handler failed', e);
                 }
               });
               if (result.done) return result;
@@ -621,7 +621,7 @@
         document.documentElement.style.setProperty(key, variables[key]);
       });
       try {
-        window.dispatchEvent(new CustomEvent('aicode:theme', { detail: variables || {} }));
+        window.dispatchEvent(new CustomEvent('guru:theme', { detail: variables || {} }));
       } catch (e) {
         // 旧 WebView 不支持 CustomEvent 时忽略。
       }

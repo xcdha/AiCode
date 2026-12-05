@@ -1,6 +1,6 @@
-# AiCode 官网
+# Guru 官网
 
-AiCode 官方网站，基于 Vue 3 + Vite 5，构建时预渲染为静态 HTML（SSG）。
+Guru 官方网站，基于 Vue 3 + Vite 5，构建时预渲染为静态 HTML（SSG）。
 
 ## 开发
 

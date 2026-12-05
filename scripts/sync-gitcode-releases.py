@@ -39,7 +39,7 @@ import time
 import urllib.parse
 import urllib.request
 
-UA = "aicode-gitcode-sync"
+UA = "guru-gitcode-sync"
 
 GH_REPO = os.environ.get("GH_REPO", "jieapi/aicode")
 GITCODE_OWNER = os.environ.get("GITCODE_OWNER") or GH_REPO.split("/")[0]

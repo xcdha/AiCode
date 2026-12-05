@@ -1,11 +1,11 @@
 /*
- * AiCode Vue WebView 组件库。
+ * Guru Vue WebView 组件库。
  *
  * 依赖 vue.global.prod.js 暴露的全局 Vue；样式来自 /__aicode/ui.css 与 theme.css，
  * 与设置页 Compose 组件同一套尺寸和排版。用法：
  *
  *   <script src="/__aicode/vue.global.prod.js"></script>
- *   <script src="/__aicode/aicode-ui-vue.js"></script>
+ *   <script src="/__aicode/guru-ui-vue.js"></script>
  *   const app = Vue.createApp({...});
  *   app.use(AicodeUI);
  *   app.mount('#app');
@@ -147,11 +147,11 @@
     if (markdownAssetState.themeLink) return;
     markdownAssetState.themeLink = document.createElement('link');
     markdownAssetState.themeLink.rel = 'stylesheet';
-    markdownAssetState.themeLink.id = 'aicode-markdown-theme';
+    markdownAssetState.themeLink.id = 'guru-markdown-theme';
     document.head.appendChild(markdownAssetState.themeLink);
     markdownAssetState.highlightLink = document.createElement('link');
     markdownAssetState.highlightLink.rel = 'stylesheet';
-    markdownAssetState.highlightLink.id = 'aicode-highlight-theme';
+    markdownAssetState.highlightLink.id = 'guru-highlight-theme';
     document.head.appendChild(markdownAssetState.highlightLink);
   }
 
@@ -201,7 +201,7 @@
     return markdownAssetState.loading;
   }
 
-  window.addEventListener('aicode:theme', applyMarkdownTheme);
+  window.addEventListener('guru:theme', applyMarkdownTheme);
 
   var AicodeBadge = defineComponent({
     name: 'AicodeBadge',
@@ -212,7 +212,7 @@
     setup: function (props) {
       return function () {
         return h('span', {
-          class: 'aicode-badge' + (props.kind ? ' aicode-badge-' + props.kind : '')
+          class: 'guru-badge' + (props.kind ? ' guru-badge-' + props.kind : '')
         }, props.text);
       };
     }
@@ -222,7 +222,7 @@
     name: 'AicodeCard',
     setup: function (props, context) {
       return function () {
-        return h('div', { class: 'aicode-card' }, context.slots.default ? context.slots.default() : []);
+        return h('div', { class: 'guru-card' }, context.slots.default ? context.slots.default() : []);
       };
     }
   });
@@ -239,9 +239,9 @@
       return function () {
         var showChevron = props.collapsible;
         var expanded = props.expanded;
-        return h('div', { class: 'aicode-group' }, [
+        return h('div', { class: 'guru-group' }, [
           props.title ? h('button', {
-            class: 'aicode-group-header',
+            class: 'guru-group-header',
             type: 'button',
             'data-collapsible': String(showChevron),
             'data-expanded': showChevron ? String(expanded) : 'true',
@@ -251,10 +251,10 @@
             }
           }, [
             h('span', null, props.title),
-            showChevron ? h('span', { class: 'aicode-chevron', innerHTML: CHEVRON }) : null
+            showChevron ? h('span', { class: 'guru-chevron', innerHTML: CHEVRON }) : null
           ]) : null,
           h('div', {
-            class: 'aicode-card',
+            class: 'guru-card',
             hidden: showChevron && !expanded
           }, context.slots.default ? context.slots.default() : [])
         ]);
@@ -278,7 +278,7 @@
     setup: function (props, context) {
       return function () {
         return h('button', {
-          class: 'aicode-row',
+          class: 'guru-row',
           type: 'button',
           onClick: function (event) {
             context.emit('click', event);
@@ -286,28 +286,28 @@
         }, [
           props.selectable
             ? h('span', {
-              class: 'aicode-checkbox',
+              class: 'guru-checkbox',
               'data-checked': String(!!props.selected)
             })
             : null,
           props.icon
             ? h('span', {
-              class: 'aicode-row-icon',
+              class: 'guru-row-icon',
               innerHTML: ICONS[props.icon] || ICONS.book
             })
             : null,
-          h('span', { class: 'aicode-row-main' }, [
-            h('span', { class: 'aicode-row-title' }, [
-              h('span', { class: 'aicode-row-title-text' }, props.title),
+          h('span', { class: 'guru-row-main' }, [
+            h('span', { class: 'guru-row-title' }, [
+              h('span', { class: 'guru-row-title-text' }, props.title),
               props.badge
                 ? h('span', {
-                  class: 'aicode-badge' + (props.badgeKind ? ' aicode-badge-' + props.badgeKind : '')
+                  class: 'guru-badge' + (props.badgeKind ? ' guru-badge-' + props.badgeKind : '')
                 }, props.badge)
                 : null
             ]),
-            h('span', { class: 'aicode-row-subtitle' }, props.subtitle)
+            h('span', { class: 'guru-row-subtitle' }, props.subtitle)
           ]),
-          props.chevron ? h('span', { class: 'aicode-row-chevron', innerHTML: CHEVRON }) : null
+          props.chevron ? h('span', { class: 'guru-row-chevron', innerHTML: CHEVRON }) : null
         ]);
       };
     }
@@ -323,7 +323,7 @@
     },
     setup: function (props, context) {
       var field = Vue.reactive({
-        id: 'aicode-field-' + (++nextFieldId),
+        id: 'guru-field-' + (++nextFieldId),
         outlined: false,
         filled: false,
         disabled: false,
@@ -334,7 +334,7 @@
 
       return function () {
         return h('div', {
-          class: field.outlined ? 'aicode-outlined-field aicode-text-field' : 'aicode-field',
+          class: field.outlined ? 'guru-outlined-field guru-text-field' : 'guru-field',
           'data-label': String(!!props.label),
           'data-filled': String(field.filled),
           'data-disabled': String(field.disabled),
@@ -342,12 +342,12 @@
           'data-password': String(field.password)
         }, [
           props.label ? h('label', {
-            class: field.outlined ? 'aicode-field-label' : undefined,
+            class: field.outlined ? 'guru-field-label' : undefined,
             for: field.outlined ? field.id : undefined
           }, props.label) : null,
           context.slots.default ? context.slots.default() : [],
           field.outlined ? h('fieldset', {
-            class: 'aicode-field-outline',
+            class: 'guru-field-outline',
             'aria-hidden': 'true'
           }, props.label ? [h('legend', null, [h('span', null, props.label)])] : []) : null
         ]);
@@ -392,7 +392,7 @@
         var children = [];
         if (options.length) {
           children.push(h('span', {
-            class: 'aicode-segmented-thumb',
+            class: 'guru-segmented-thumb',
             style: {
               width: 'calc((100% - 6px) / ' + options.length + ')',
               transform: 'translateX(' + (selectedIndex * 100) + '%)'
@@ -401,7 +401,7 @@
         }
         options.forEach(function (option, index) {
           children.push(h('button', {
-            class: 'aicode-segment',
+            class: 'guru-segment',
             type: 'button',
             role: 'tab',
             'aria-selected': String(props.modelValue === option.value),
@@ -413,7 +413,7 @@
           }, option.label));
         });
         return h('div', {
-          class: 'aicode-segmented' + (props.disabled ? ' aicode-segmented-disabled' : '')
+          class: 'guru-segmented' + (props.disabled ? ' guru-segmented-disabled' : '')
         }, children);
       };
     }
@@ -429,9 +429,9 @@
     emits: ['click'],
     setup: function (props, context) {
       return function () {
-        var className = 'aicode-button' +
-          (props.variant ? ' aicode-button-' + props.variant : '') +
-          (props.compact ? ' aicode-button-compact' : '');
+        var className = 'guru-button' +
+          (props.variant ? ' guru-button-' + props.variant : '') +
+          (props.compact ? ' guru-button-compact' : '');
         return h('button', {
           class: className,
           type: 'button',
@@ -451,7 +451,7 @@
     },
     setup: function (props) {
       return function () {
-        return h('div', { class: 'aicode-empty' }, props.text);
+        return h('div', { class: 'guru-empty' }, props.text);
       };
     }
   });
@@ -501,7 +501,7 @@
       return function () {
         return h('div', {
           ref: root,
-          class: 'aicode-markdown markdown-body',
+          class: 'guru-markdown markdown-body',
           innerHTML: html()
         });
       };
@@ -517,7 +517,7 @@
     setup: function (props, context) {
       return function () {
         return h('button', {
-          class: 'aicode-icon-button',
+          class: 'guru-icon-button',
           type: 'button',
           'aria-label': props.label,
           onClick: function (event) {
@@ -639,9 +639,9 @@
 
       return function () {
         var progress = Math.min(1, Math.max(0, -offset.value / SWIPE_REVEAL));
-        return h('div', { class: 'aicode-swipe-row' }, [
+        return h('div', { class: 'guru-swipe-row' }, [
           props.disabled ? null : h('button', {
-            class: 'aicode-swipe-action',
+            class: 'guru-swipe-action',
             type: 'button',
             'aria-label': props.actionText,
             style: {
@@ -650,11 +650,11 @@
             },
             onClick: onDeleteClick
           }, [
-            h('span', { class: 'aicode-swipe-icon', innerHTML: TRASH_ICON }),
+            h('span', { class: 'guru-swipe-icon', innerHTML: TRASH_ICON }),
             h('span', null, props.actionText)
           ]),
           h('div', {
-            class: 'aicode-swipe-content',
+            class: 'guru-swipe-content',
             style: {
               transform: offset.value ? 'translateX(' + offset.value + 'px)' : '',
               transition: transition.value
@@ -680,7 +680,7 @@
     setup: function (props, context) {
       return function () {
         return h('button', {
-          class: 'aicode-switch',
+          class: 'guru-switch',
           type: 'button',
           role: 'switch',
           'aria-checked': String(!!props.modelValue),
@@ -688,7 +688,7 @@
           onClick: function () {
             if (!props.disabled) context.emit('update:modelValue', !props.modelValue);
           }
-        }, [h('span', { class: 'aicode-switch-thumb' })]);
+        }, [h('span', { class: 'guru-switch-thumb' })]);
       };
     }
   });
@@ -743,7 +743,7 @@
         var password = props.type === 'password';
         var input = h('input', Vue.mergeProps({
           ref: inputRef,
-          class: 'aicode-input',
+          class: 'guru-input',
           id: field ? field.id : undefined,
           type: password && passwordVisible.value ? 'text' : props.type,
           value: props.modelValue,
@@ -754,10 +754,10 @@
           }
         }, context.attrs));
         if (!password) return input;
-        return h('div', { class: 'aicode-password-field' }, [
+        return h('div', { class: 'guru-password-field' }, [
           input,
           h('button', {
-            class: 'aicode-password-toggle',
+            class: 'guru-password-toggle',
             type: 'button',
             disabled: props.disabled,
             'aria-label': passwordVisible.value ? 'Hide password' : 'Show password',
@@ -783,7 +783,7 @@
       var field = useFieldControl(props, context, 'textarea');
       return function () {
         return h('textarea', {
-          class: 'aicode-textarea',
+          class: 'guru-textarea',
           id: field ? field.id : undefined,
           value: props.modelValue,
           placeholder: props.placeholder,
@@ -808,7 +808,7 @@
       var field = useFieldControl(props, context, 'select');
       return function () {
         return h('select', {
-          class: 'aicode-select',
+          class: 'guru-select',
           id: field ? field.id : undefined,
           value: props.modelValue,
           disabled: props.disabled,
@@ -827,7 +827,7 @@
     props: { flat: { type: Boolean, default: false } },
     setup: function (props) {
       return function () {
-        return h('div', { class: 'aicode-divider' + (props.flat ? ' aicode-divider-flat' : '') });
+        return h('div', { class: 'guru-divider' + (props.flat ? ' guru-divider-flat' : '') });
       };
     }
   });
@@ -840,7 +840,7 @@
     },
     setup: function (props) {
       return function () {
-        return h('div', { class: 'aicode-info-row' }, [
+        return h('div', { class: 'guru-info-row' }, [
           h('span', null, props.label),
           h('span', null, props.value)
         ]);
@@ -1116,7 +1116,7 @@
       return function () {
         if (!shown.value) return null;
         return h('div', {
-          class: 'aicode-sheet-mask',
+          class: 'guru-sheet-mask',
           role: 'dialog',
           'aria-modal': 'true',
           onClick: function (event) {
@@ -1124,16 +1124,16 @@
           }
         }, [
           h('div', {
-            class: 'aicode-sheet-scrim',
+            class: 'guru-sheet-scrim',
             style: { opacity: maskOpacity.value }
           }),
           h('div', {
             ref: sheetRef,
-            class: 'aicode-sheet' + (dragging.value ? ' aicode-sheet-dragging' : ''),
+            class: 'guru-sheet' + (dragging.value ? ' guru-sheet-dragging' : ''),
             style: { transform: 'translate3d(0, ' + offset.value + 'px, 0)' }
           }, [
             h('div', {
-              class: 'aicode-sheet-grabber',
+              class: 'guru-sheet-grabber',
               role: 'button',
               tabIndex: 0,
               'aria-label': '下拉关闭',
@@ -1144,23 +1144,23 @@
               onKeydown: function (event) {
                 if (event.key === 'Enter' || event.key === ' ') requestClose();
               }
-            }, [h('div', { class: 'aicode-sheet-handle' })]),
+            }, [h('div', { class: 'guru-sheet-handle' })]),
             h('div', {
-              class: 'aicode-sheet-header',
+              class: 'guru-sheet-header',
               onPointerdown: startDrag,
               onPointermove: moveDrag,
               onPointerup: endDrag,
               onPointercancel: endDrag
             }, [
-              h('h2', { class: 'aicode-sheet-title' }, props.title),
+              h('h2', { class: 'guru-sheet-title' }, props.title),
               h('button', {
-                class: 'aicode-icon-button',
+                class: 'guru-icon-button',
                 type: 'button',
                 'aria-label': '关闭',
                 onClick: requestClose
               }, '×')
             ]),
-            h('div', { class: 'aicode-sheet-body' }, context.slots.default ? context.slots.default() : [])
+            h('div', { class: 'guru-sheet-body' }, context.slots.default ? context.slots.default() : [])
           ])
         ]);
       };
@@ -1183,7 +1183,7 @@
     emits: ['update:modelValue', 'confirm', 'cancel'],
     setup: function (props, context) {
       var dialogRef = Vue.ref(null);
-      var titleId = 'aicode-dialog-title-' + (++nextDialogId);
+      var titleId = 'guru-dialog-title-' + (++nextDialogId);
       var messageId = titleId + '-message';
       var previousFocus = null;
       var bodyLocked = false;
@@ -1283,7 +1283,7 @@
         if (!props.modelValue) return null;
         var form = !!context.slots.default;
         return h(Vue.Teleport, { to: 'body' }, [h('div', Vue.mergeProps({
-          class: 'aicode-dialog-mask',
+          class: 'guru-dialog-mask',
           onClick: function (event) {
             if (event.target === event.currentTarget) cancel();
           },
@@ -1291,26 +1291,26 @@
         }, context.attrs), [
           h('div', {
             ref: dialogRef,
-            class: 'aicode-dialog' + (form ? ' aicode-dialog-form' : ''),
+            class: 'guru-dialog' + (form ? ' guru-dialog-form' : ''),
             role: 'dialog',
             'aria-modal': 'true',
             'aria-labelledby': props.title ? titleId : undefined,
             'aria-describedby': props.message ? messageId : undefined,
             tabindex: -1
           }, [
-            props.title ? h('h2', { id: titleId, class: 'aicode-dialog-title' }, props.title) : null,
-            props.message || form ? h('div', { class: 'aicode-dialog-body' }, [
-              props.message ? h('p', { id: messageId, class: 'aicode-dialog-message' }, props.message) : null,
+            props.title ? h('h2', { id: titleId, class: 'guru-dialog-title' }, props.title) : null,
+            props.message || form ? h('div', { class: 'guru-dialog-body' }, [
+              props.message ? h('p', { id: messageId, class: 'guru-dialog-message' }, props.message) : null,
               form ? context.slots.default() : null
             ]) : null,
-            h('div', { class: 'aicode-dialog-actions' }, [
+            h('div', { class: 'guru-dialog-actions' }, [
               h('button', {
-                class: 'aicode-dialog-button',
+                class: 'guru-dialog-button',
                 type: 'button',
                 onClick: cancel
               }, props.cancelText),
               h('button', {
-                class: 'aicode-dialog-button',
+                class: 'guru-dialog-button',
                 type: 'button',
                 disabled: props.confirmDisabled,
                 onClick: function () {
