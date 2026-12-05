@@ -478,7 +478,8 @@ class MainActivity : ComponentActivity() {
                                 restoreSavedSession = savedInstanceState?.getLong(KEY_PROCESS_INSTANCE_ID) == AIEditorApp.processInstanceId,
                                 touchLockActive = touchLockActive,
                                 editorEditSessions = editorEditSessions,
-                                onEnterTouchLock = { touchLockActiveFlow.value = true }
+                                onEnterTouchLock = { touchLockActiveFlow.value = true },
+                                backgroundPath = appearance.settings.backgroundPath
                             )
                             if (agreementAccepted && !touchLockActive) {
                                 // 全局凭据弹窗：覆盖所有页面，命令行 git 缺凭据在任意页面都能弹。
@@ -790,12 +791,16 @@ fun AppNavigation(
     restoreSavedSession: Boolean,
     editorEditSessions: EditorEditSessionRegistry,
     touchLockActive: Boolean = false,
-    onEnterTouchLock: () -> Unit = {}
+    onEnterTouchLock: () -> Unit = {},
+    // 侧栏要在自己这一层重画背景图：抽屉需要压住主界面内容，又不能让壁纸消失。
+    backgroundPath: String? = null
 ) {
     val navController = rememberNavController()
     // 抽屉几何（宽度 / 阴影 / 遮罩）用系统密度，内容仍用当前缩放密度：
     // 否则界面缩放 115% 时 1dp 的抽屉阴影会跟着放大，边缘比预设粗一圈。
     val interfaceDensity = LocalDensity.current
+    // 抽屉里重画背景图要用系统密度换算像素：缩放密度算出来的 px 与主界面那张图对不上。
+    val systemDensity = LocalSystemDensity.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
@@ -1688,19 +1693,47 @@ fun AppNavigation(
             drawerContent = {
                 ModalDrawerSheet(
                     drawerShape = RectangleShape,
-                    // 抽屉用完全不透明的卡片色：layeredScheme.surface 在设了背景图时是
-                    // 0.62 alpha 的磨砂面，只挡 62%，主界面的「有什么可以帮你的？」、输入框、
-                    // 底部工具栏会透出 38% 叠在抽屉文字上。这里把 alpha 提回 1，
-                    // 背景纹理交给最上层的水印图给，抽屉本身不透。
-                    drawerContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f),
+                    // 底色透明，背景由下面自己画：抽屉必须挡住主界面内容，但又得留住壁纸，
+                    // 只用纯色底会在侧栏顶部糊出一块死白（SegmentedTabs 轨道、搜索框都变白块）。
+                    drawerContainerColor = Color.Transparent,
                     drawerTonalElevation = 0.dp,
                     modifier = Modifier.width(drawerWidth())
                 ) {
-                    CompositionLocalProvider(LocalDensity provides interfaceDensity) {
-                        drawerBody(
-                            drawerState.currentValue == DrawerValue.Open ||
-                                drawerState.targetValue == DrawerValue.Open
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        // 与主界面同一张图、同一尺寸、同一 crop：按屏幕宽高画满，左对齐后裁到抽屉宽，
+                        // 所以抽屉里的画面和右侧露出的部分是连续的，看不出拼接。
+                        if (backgroundPath != null) {
+                            val conf = LocalConfiguration.current
+                            val wPx = with(systemDensity) { conf.screenWidthDp.dp.roundToPx() }
+                            val hPx = with(systemDensity) { conf.screenHeightDp.dp.roundToPx() }
+                            Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(with(systemDensity) { wPx.toDp() })
+                                        .fillMaxHeight()
+                                ) {
+                                    BackgroundImageOverlay(
+                                        path = backgroundPath,
+                                        imageAlpha = 1f,
+                                        startupBitmap = null,
+                                        width = wPx,
+                                        height = hPx
+                                    )
+                                }
+                            }
+                        }
+                        // 轻磨砂：把图压到能读字的对比度，同时保留纹理。
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
                         )
+                        CompositionLocalProvider(LocalDensity provides interfaceDensity) {
+                            drawerBody(
+                                drawerState.currentValue == DrawerValue.Open ||
+                                    drawerState.targetValue == DrawerValue.Open
+                            )
+                        }
                     }
                 }
             }
