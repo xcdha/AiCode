@@ -99,7 +99,6 @@ import com.bysqh.guru.feature.settings.data.repository.ProxyConfig
 import com.bysqh.guru.feature.settings.data.repository.ProxySettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.ScreenOnSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.StartupSessionMode
-import com.bysqh.guru.feature.settings.data.repository.ThemeSettingsRepository
 import com.bysqh.guru.feature.settings.data.repository.AppearanceConfiguration
 import com.bysqh.guru.feature.settings.data.repository.ThemePackRepository
 import com.bysqh.guru.feature.settings.data.repository.ToolSafetySettingsRepository

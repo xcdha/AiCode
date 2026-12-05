@@ -131,8 +131,6 @@ import compose.icons.feathericons.ArrowLeft
 import compose.icons.feathericons.BarChart2
 import compose.icons.feathericons.Book
 import compose.icons.feathericons.Database
-import compose.icons.feathericons.Book
-import compose.icons.feathericons.DatabaseOpen
 import compose.icons.feathericons.Box
 import compose.icons.feathericons.Cloud
 import compose.icons.feathericons.Cpu
@@ -2634,7 +2632,7 @@ internal fun SettingsMenu(
         SettingsGroupHeader(text = stringResource(R.string.settings_category_help))
         SettingsGroup {
             SettingsRow(
-                icon = FeatherIcons.BookOpen,
+                icon = FeatherIcons.Book,
                 iconKey = "settings.userGuide",
                 title = stringResource(R.string.settings_user_guide),
                 onClick = onOpenManual
