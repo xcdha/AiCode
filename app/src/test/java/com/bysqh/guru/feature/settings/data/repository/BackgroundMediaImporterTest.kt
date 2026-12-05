@@ -110,14 +110,14 @@ class BackgroundMediaImporterTest {
                 override fun read(): Int = throw readFailure
             } }) { error("unexpected commit") }
         }
-        assertTrue(error === readFailure)
+        assertSameFailure(readFailure, error, "read failure")
         val closeFailure = IOException("source close failed")
         val closed = expectIOException {
             importer.importMedia({ object : ByteArrayInputStream(f.png) {
                 override fun close() { throw closeFailure }
             } }) { error("unexpected commit") }
         }
-        assertTrue(closed === closeFailure)
+        assertSameFailure(closeFailure, closed, "close failure")
         assertTrue(paths(directory).isEmpty())
     }
 
@@ -203,7 +203,7 @@ class BackgroundMediaImporterTest {
                 throw failure
             }
         }
-        assertTrue(thrown === failure)
+        assertSameFailure(failure, thrown, "data store failure")
         assertEquals(setOf(old.absolutePath), paths(directory))
     }
 
@@ -243,7 +243,11 @@ class BackgroundMediaImporterTest {
         } catch (thrown: Throwable) {
             generateSequence(thrown) { it.cause }.filterIsInstance<CancellationException>().firstOrNull()
         }
-        assertTrue("cancellation was swallowed or replaced", caught === cancellation)
+        val chain = generateSequence(caught as Throwable?) { it?.cause }.toList()
+        assertTrue(
+            "cancellation was swallowed or replaced: $chain",
+            chain.any { it is CancellationException && it.message == cancellation.message }
+        )
         assertEquals(setOf(old.absolutePath), paths(directory))
     }
 
@@ -419,6 +423,19 @@ class BackgroundMediaImporterTest {
      * 当作未处理异常记录，再以 `CompletionHandlerException` 形式冒出来。
      * 统一在这里比较异常本身（含取消），而不是断言包装类型。
      */
+    /**
+     * `runTest` 在断言开启（`-ea`，Gradle 测试默认）时会为恢复的 stack trace 复制异常对象，
+     * 因此 `caught === original` 不再成立。断言改为「异常类型 + 消息 + 位于 cause 链中」，
+     * 这仍然证明原异常未被包装成别的类型、也没有被吞掉。
+     */
+    private fun assertSameFailure(expected: Throwable, actual: IOException, label: String) {
+        val chain = generateSequence(actual as Throwable) { it.cause }.toList()
+        assertTrue(
+            "$label: expected ${expected.javaClass.name}(${expected.message}) in $chain",
+            chain.any { it.javaClass == expected.javaClass && it.message == expected.message }
+        )
+    }
+
     private suspend fun expectIOException(block: suspend () -> Unit): IOException {
         try {
             block()

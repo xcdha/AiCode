@@ -278,6 +278,12 @@ internal class AnimatedWebpBackgroundAndroidView(
         drawable = null
     }
 
+    /**
+     * 解码结果，供测试确认「动画图确实被解出来」。
+     * Robolectric 的 Canvas 不完整光栅化 Drawable，像素断言在单测里没有意义。
+     */
+    internal val decodedForTest: Drawable? get() = drawable
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val current = drawable ?: return
@@ -304,6 +310,33 @@ private object WebpDecoderApi28 {
         }
 }
 
+/**
+ * 居中裁切几何：把 [sourceWidth]×[sourceHeight] 的内容铺满 [viewportWidth]×[viewportHeight]，
+ * 不改变长宽比、多余部分裁掉。返回缩放与平移，绘制与视频 Transform 共用同一套计算。
+ *
+ * 单独成函数是为了能在普通 JVM 单测里验证数学本身；Canvas/TextureView 的矩阵读写
+ * 依赖平台实现，Robolectric 与真机行为不同，不适合作为几何正确性的唯一证据。
+ */
+internal data class BackgroundCenterCrop(
+    val scale: Float,
+    val translateX: Float,
+    val translateY: Float
+) {
+    companion object {
+        fun of(viewportWidth: Int, viewportHeight: Int, sourceWidth: Int, sourceHeight: Int): BackgroundCenterCrop {
+            if (viewportWidth <= 0 || viewportHeight <= 0 || sourceWidth <= 0 || sourceHeight <= 0) {
+                return BackgroundCenterCrop(1f, 0f, 0f)
+            }
+            val scale = max(viewportWidth.toFloat() / sourceWidth, viewportHeight.toFloat() / sourceHeight)
+            return BackgroundCenterCrop(
+                scale = scale,
+                translateX = (viewportWidth - sourceWidth * scale) / 2f,
+                translateY = (viewportHeight - sourceHeight * scale) / 2f
+            )
+        }
+    }
+}
+
 private fun Canvas.drawBackgroundCenterCrop(
     viewportWidth: Int,
     viewportHeight: Int,
@@ -312,12 +345,12 @@ private fun Canvas.drawBackgroundCenterCrop(
     draw: () -> Unit
 ) {
     if (viewportWidth <= 0 || viewportHeight <= 0 || sourceWidth <= 0 || sourceHeight <= 0) return
-    val scale = max(viewportWidth.toFloat() / sourceWidth, viewportHeight.toFloat() / sourceHeight)
+    val crop = BackgroundCenterCrop.of(viewportWidth, viewportHeight, sourceWidth, sourceHeight)
     val checkpoint = save()
     try {
-        clipRect(0, 0, viewportWidth, viewportHeight)
-        translate((viewportWidth - sourceWidth * scale) / 2f, (viewportHeight - sourceHeight * scale) / 2f)
-        this.scale(scale, scale)
+        clipRect(0, 0, viewportWidth.toFloat(), viewportHeight.toFloat())
+        translate(crop.translateX, crop.translateY)
+        scale(crop.scale, crop.scale)
         draw()
     } finally {
         restoreToCount(checkpoint)
@@ -446,10 +479,11 @@ internal class VideoTextureBackgroundAndroidView(
         if (!attached || width <= 0 || height <= 0) return
         cropMatrix.reset()
         if (videoWidth > 0 && videoHeight > 0) {
-            val crop = max(width.toFloat() / videoWidth, height.toFloat() / videoHeight)
+            val crop = BackgroundCenterCrop.of(width, height, videoWidth, videoHeight)
+            // TextureView 的 Transform 以视图尺寸为归一化基准，等价于把内容按 crop 缩放后居中。
             cropMatrix.setScale(
-                videoWidth * crop / width,
-                videoHeight * crop / height,
+                crop.scale * videoWidth / width,
+                crop.scale * videoHeight / height,
                 width / 2f,
                 height / 2f
             )
