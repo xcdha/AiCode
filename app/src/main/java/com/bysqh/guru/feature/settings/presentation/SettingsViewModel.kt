@@ -2797,9 +2797,9 @@ class SettingsViewModel @Inject constructor(
     }
 
     /** 选择新背景图（拷贝到私有目录后替换）。 */
-    fun setBackgroundImage(uri: Uri, mime: String? = null) {
+    fun setBackgroundImage(uri: Uri) {
         viewModelScope.launch {
-            backgroundSettingsRepository.setBackgroundImage(uri, mime)
+            backgroundSettingsRepository.setBackgroundImage(uri)
         }
     }
 

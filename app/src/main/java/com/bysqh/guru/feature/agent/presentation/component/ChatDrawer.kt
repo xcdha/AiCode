@@ -324,8 +324,6 @@ fun ChatDrawerContent(
                 stringResource(R.string.drawer_tab_files)
             ),
             onSelect = { selectedTab = it },
-            // 水位背景：轨道与滑块都半透，让壁纸透上来；实底会在侧栏顶部糊成一块白。
-            elevated = false,
             selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
         )
 

@@ -205,8 +205,6 @@ fun AIEditorTheme(
     icons: ThemeIconSet = ThemeIconSet(),
     // Guru appearance controls layer on top of the selected or packed palette.
     appearance: AppearanceOptions = AppearanceOptions(),
-    /** A personal or theme-pack background rendered below the current content. */
-    backgroundActive: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -228,27 +226,9 @@ fun AIEditorTheme(
     val scheme = remember(themeColors, darkTheme, appearance) {
         buildAppearanceColorScheme(themeColors.colorScheme, darkTheme, appearance)
     }
-    // [二开] 有背景时把「页面底色」让成透明、「卡片面」改成半透明，
-    // 这样所有用 colorScheme / 语义色的组件都会一起透出背景，而不是只透聊天页。
-    val layeredScheme = remember(scheme, backgroundActive) {
-        if (!backgroundActive) {
-            scheme
-        } else {
-            scheme.copy(
-                // 页面底色让给背景（alpha=0 但保留 RGB，避免下游 copy(alpha=…) 变成纯黑）
-                background = scheme.background.copy(alpha = 0f),
-                // 卡片/顶栏/输入区做成磨砂面：边界清晰，同时还能看见背景
-                surface = scheme.surface.copy(alpha = 0.62f),
-                surfaceVariant = scheme.surfaceVariant.copy(alpha = 0.52f),
-                surfaceContainer = scheme.surfaceContainer.copy(alpha = 0.62f),
-                surfaceContainerLow = scheme.surfaceContainerLow.copy(alpha = 0.56f),
-                surfaceContainerLowest = scheme.surfaceContainerLowest.copy(alpha = 0.50f),
-                // 弹窗 / 底部面板 / 菜单保留较高不透明度，否则弹窗文字压在视频上不可读
-                surfaceContainerHigh = scheme.surfaceContainerHigh.copy(alpha = 0.92f),
-                surfaceContainerHighest = scheme.surfaceContainerHighest.copy(alpha = 0.94f)
-            )
-        }
-    }
+    // 背景图不再改配色：上游的做法是图当水印压在最上层（0~0.2），
+    // 页面、卡片、抽屉都保持原本的不透明色，所以不会出现层次错位和白块。
+    val layeredScheme = scheme
 
     // Miuix 风格：更大的圆角，层级更「卡片化」；标准模式沿用 Material3 默认形状。
     val shapes = remember(appearance.uiStyle) {
@@ -275,20 +255,11 @@ fun AIEditorTheme(
                 // 没有自定义背景时保留预设的「页面灰底 + 白色卡片」。
                 // 默认浅色的 scheme.background 和 scheme.surface 都是纯白，直接覆盖会让分组卡片融进页面，
                 // 边界只有设了背景、页面变透明之后才看得见。
-                pageBackground = if (backgroundActive) {
-                    layeredScheme.background
-                } else {
-                    themeColors.semanticColors.pageBackground
-                },
-                cardSurface = if (backgroundActive) {
-                    layeredScheme.surface
-                } else {
-                    themeColors.semanticColors.cardSurface
-                },
+                pageBackground = themeColors.semanticColors.pageBackground,
+                cardSurface = themeColors.semanticColors.cardSurface,
                 mutedSurface = layeredScheme.surfaceVariant,
-                // 胶囊标签/次级按钮给一点底，否则整块变透明看不出可点区域
-                capsuleSurface = scheme.surfaceVariant.copy(alpha = if (backgroundActive) 0.42f else 1f),
-                buttonMutedBg = scheme.surfaceVariant.copy(alpha = if (backgroundActive) 0.42f else 1f),
+                capsuleSurface = scheme.surfaceVariant,
+                buttonMutedBg = scheme.surfaceVariant,
                 subtleBorder = layeredScheme.outlineVariant,
                 subtleText = layeredScheme.onSurfaceVariant,
                 info = layeredScheme.primary,
@@ -297,7 +268,7 @@ fun AIEditorTheme(
                 onInfoContainer = layeredScheme.onPrimaryContainer
             )
         }
-        if (appearance.pureBlack && darkTheme && !backgroundActive) {
+        if (appearance.pureBlack && darkTheme) {
             derived.copy(
                 pageBackground = Color.Black,
                 cardSurface = Color(0xFF141414),

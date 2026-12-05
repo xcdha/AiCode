@@ -1982,7 +1982,7 @@ fun SettingsScreen(
         BackgroundImageSheet(
             imagePath = backgroundImagePath,
             alpha = backgroundAlpha,
-            onPickImage = { uri, mime -> viewModel.setBackgroundImage(uri, mime) },
+            onPickImage = { uri -> viewModel.setBackgroundImage(uri) },
             onAlphaChange = { viewModel.setBackgroundAlpha(it) },
             onRemove = { viewModel.clearBackgroundImage() },
             onDismiss = { showBackgroundSheet = false }

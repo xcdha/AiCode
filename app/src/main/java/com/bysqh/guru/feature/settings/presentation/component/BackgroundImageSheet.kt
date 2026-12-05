@@ -75,7 +75,7 @@ internal fun decodeBackgroundBitmap(path: String, maxWidth: Int, maxHeight: Int)
 internal fun BackgroundImageSheet(
     imagePath: String?,
     alpha: Float,
-    onPickImage: (Uri, String?) -> Unit,
+    onPickImage: (Uri) -> Unit,
     onAlphaChange: (Float) -> Unit,
     onRemove: () -> Unit,
     onDismiss: () -> Unit
@@ -84,13 +84,7 @@ internal fun BackgroundImageSheet(
     val context = LocalContext.current
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            // GIF 属于图片、MP4 属于视频，都交给仓储按文件头判定实际类型
-            val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
-            onPickImage(uri, mime)
-        }
-    }
+    ) { uri -> if (uri != null) onPickImage(uri) }
 
     // 缩略图预览：按屏幕宽度采样，避免大图全量解码
     val previewBitmap by produceState<ImageBitmap?>(initialValue = null, imagePath) {
@@ -102,8 +96,8 @@ internal fun BackgroundImageSheet(
     }
 
     // 滑块位置由本地状态驱动：直接绑外部 alpha 会让每次拖动都走「写 DataStore → 回读 → 整个设置页重组」
-    // 的往返，滑块因此跟不上手指。切换背景来源时用新路径重建，避免把旧背景透明度带到新来源。
-    var sliderPercent by remember(imagePath) { mutableFloatStateOf(BackgroundSettingsRepository.alphaToSlider(alpha)) }
+    // 的往返，滑块因此跟不上手指。弹窗每次打开都重建，初值取当前设置即可。
+    var sliderPercent by remember { mutableFloatStateOf(BackgroundSettingsRepository.alphaToSlider(alpha)) }
 
     AdaptiveModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -171,7 +165,7 @@ internal fun BackgroundImageSheet(
                 Button(
                     onClick = {
                         imagePicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
                     modifier = Modifier.weight(1f)

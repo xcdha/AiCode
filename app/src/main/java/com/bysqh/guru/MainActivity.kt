@@ -2,11 +2,7 @@ package com.bysqh.guru
 
 import android.os.Build
 import android.os.Bundle
-import android.graphics.SurfaceTexture
-import android.media.MediaPlayer
 import android.os.SystemClock
-import android.view.Surface
-import android.view.TextureView
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewTreeObserver
@@ -161,7 +157,6 @@ import com.bysqh.guru.feature.settings.presentation.UpdateCheckUiState
 import com.bysqh.guru.feature.settings.presentation.component.githubReleaseUrl
 import com.bysqh.guru.feature.settings.presentation.component.SettingsScreen
 import com.bysqh.guru.feature.settings.presentation.component.UpdateCheckDialog
-import com.bysqh.guru.feature.settings.presentation.component.GifBackgroundView
 import com.bysqh.guru.feature.settings.presentation.component.decodeBackgroundBitmap
 import com.bysqh.guru.feature.settings.presentation.component.openUrl
 import com.bysqh.guru.feature.settings.presentation.component.settingsPageBackground
@@ -189,12 +184,6 @@ import com.bysqh.guru.R
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
-    /** MP4 背景：window 层 TextureView + MediaPlayer，盖在 Compose 内容之上但触摸穿透。 */
-    private var wallpaperView: TextureView? = null
-    private var wallpaperPlayer: MediaPlayer? = null
-    private var wallpaperSurface: Surface? = null
-    private var wallpaperPath: String? = null
-
     /** 用于冷启动时在前台恢复常驻保活通知（App.onCreate 的启动可能被后台 FGS 限制挡掉）。 */
     @Inject
     lateinit var keepaliveSettings: KeepaliveSettingsRepository
@@ -205,10 +194,6 @@ class MainActivity : ComponentActivity() {
     /** 外观选项（强调色 / 色彩风格 / 界面样式 / 纯黑 / 界面缩放）的持久化来源。 */
     @Inject
     lateinit var themeSettings: ThemeSettingsRepository
-
-    /** 背景种类（图片 / GIF / MP4 / 动态照片）：MP4 要交给 window 层 TextureView 播。 */
-    @Inject
-    lateinit var backgroundSettings: com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository
 
     /** 屏幕常亮开关：只在 App 前台约束屏幕，切后台由系统自动失效。 */
     @Inject
@@ -437,9 +422,7 @@ class MainActivity : ComponentActivity() {
                         pureBlack = pureBlack,
                         interfaceScale = interfaceScale
                     )
-                },
-                backgroundActive = appearance.settings.backgroundPath != null &&
-                    appearance.settings.backgroundAlpha > 0f
+                }
             ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -449,27 +432,7 @@ class MainActivity : ComponentActivity() {
                     // 不拦截触摸事件；弹窗（Dialog 独立窗口）不受层级影响。
                     val bgPathSnapshot = appearance.settings.backgroundPath
                     val bgAlpha = appearance.settings.backgroundAlpha
-                    val isPersonalBackground = bgPathSnapshot != null &&
-                        bgPathSnapshot == appearance.settings.personalBackgroundPath
-                    val bgKind by backgroundSettings.kindFlow.collectAsStateWithLifecycle(
-                        initialValue = com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.IMAGE
-                    )
                     Box(modifier = Modifier.fillMaxSize()) {
-                        // MP4 / 动态照片由 window 层 TextureView 播放。
-                        LaunchedEffect(bgPathSnapshot, bgKind, bgAlpha, isPersonalBackground) {
-                            val videoPath = when {
-                                !isPersonalBackground || bgPathSnapshot == null || bgAlpha <= 0f -> null
-                                bgKind == com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.MP4 ->
-                                    bgPathSnapshot
-                                bgKind == com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.MOTION_PHOTO ->
-                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                        com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository
-                                            .extractMotionPhotoVideo(java.io.File(bgPathSnapshot), cacheDir)
-                                    }?.absolutePath
-                                else -> null
-                            }
-                            setWallpaperVideo(videoPath, bgAlpha)
-                        }
                         AgreementGate(repository = agreementRepository) { agreementAccepted ->
                             AppNavigation(
                                 onboardingRepository = onboardingRepository,
@@ -478,8 +441,7 @@ class MainActivity : ComponentActivity() {
                                 restoreSavedSession = savedInstanceState?.getLong(KEY_PROCESS_INSTANCE_ID) == AIEditorApp.processInstanceId,
                                 touchLockActive = touchLockActive,
                                 editorEditSessions = editorEditSessions,
-                                onEnterTouchLock = { touchLockActiveFlow.value = true },
-                                backgroundPath = appearance.settings.backgroundPath
+                                onEnterTouchLock = { touchLockActiveFlow.value = true }
                             )
                             if (agreementAccepted && !touchLockActive) {
                                 // 全局凭据弹窗：覆盖所有页面，命令行 git 缺凭据在任意页面都能弹。
@@ -489,23 +451,15 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        // 全局自定义背景：压在页面内容之上（水印效果），透明度可调。
-                        // GIF 走动态渲染，其余按静态图；MP4/动态照片由窗口层 TextureView 承担。
-                        if (isPersonalBackground && bgPathSnapshot != null && bgAlpha > 0f &&
-                            bgKind == com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.GIF
-                        ) {
-                            GifBackgroundView(path = bgPathSnapshot, alpha = bgAlpha)
-                        } else if (bgKind != com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.MP4 &&
-                            bgKind != com.bysqh.guru.feature.settings.data.repository.BackgroundSettingsRepository.Kind.MOTION_PHOTO
-                        ) {
-                            BackgroundImageOverlay(
-                                path = bgPathSnapshot,
-                                imageAlpha = bgAlpha,
-                                startupBitmap = appearance.background,
-                                width = screenWidth,
-                                height = screenHeight
-                            )
-                        }
+                        // 全局自定义背景图：叠加在所有页面内容之上（水印效果），透明度可调。
+                        // 动态背景（GIF / MP4 / 动态照片）本轮不启用，只走静态图。
+                        BackgroundImageOverlay(
+                            path = bgPathSnapshot,
+                            imageAlpha = bgAlpha,
+                            startupBitmap = appearance.background,
+                            width = screenWidth,
+                            height = screenHeight
+                        )
                         if (touchLockActive) {
                             TouchLockOverlay(
                                 onUnlock = { touchLockActiveFlow.value = false }
@@ -647,122 +601,12 @@ class MainActivity : ComponentActivity() {
         )
         browserManager.detachHiddenHost()
         PluginWebViewCache.clear()
-        releaseWallpaper()
         super.onDestroy()
     }
 
-    /**
-     * MP4 / 动态照片背景：window 层 TextureView + MediaPlayer。
-     *
-     * 为什么不用 Compose 的 AndroidView：它内部强制加 pointerInteropFilter 建立命中区域，
-     * 盖在界面上时命中测试优先命中它，下层界面收不到点击。window 层的 TextureView 不进
-     * Compose 命中测试；并且用 [WallpaperTextureView] 在 dispatchTouchEvent 阶段直接返回
-     * false，事件原封不动交给下层的 ComposeView，于是背景盖在最上层也不会让界面失去响应。
-     *
-     * 纹理销毁时返回 false，自己持有 SurfaceTexture：抽屉开关不会拆掉画面。
-     */
-    private fun setWallpaperVideo(path: String?, alpha: Float) {
-        if (path == null) {
-            if (wallpaperPath != null || wallpaperView != null) releaseWallpaper()
-            return
-        }
-        wallpaperView?.alpha = alpha
-        if (path == wallpaperPath && wallpaperView != null) return
-        wallpaperPath = path
-        val content = findViewById<android.view.ViewGroup>(android.R.id.content) ?: return
-        val view = wallpaperView ?: WallpaperTextureView(this).also { tv ->
-            tv.isOpaque = false
-            tv.isClickable = false
-            tv.isFocusable = false
-            tv.isFocusableInTouchMode = false
-            tv.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                override fun onSurfaceTextureAvailable(
-                    surfaceTexture: SurfaceTexture,
-                    width: Int,
-                    height: Int
-                ) {
-                    wallpaperSurface?.release()
-                    wallpaperSurface = Surface(surfaceTexture)
-                    startWallpaperPlayer()
-                }
-
-                override fun onSurfaceTextureSizeChanged(
-                    surfaceTexture: SurfaceTexture,
-                    width: Int,
-                    height: Int
-                ) = Unit
-
-                override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean = false
-
-                override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
-            }
-            wallpaperView = tv
-            // 插到 content 最上层：与静态图 / 动图一样盖在界面之上。
-            // 触摸靠 dispatchTouchEvent 返回 false 穿透到下层界面。
-            content.addView(
-                tv,
-                android.widget.FrameLayout.LayoutParams(
-                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            )
-        }
-        view.alpha = alpha
-        if (view.isAvailable) startWallpaperPlayer()
-    }
-
-    private fun startWallpaperPlayer() {
-        val path = wallpaperPath ?: return
-        val surface = wallpaperSurface ?: return
-        wallpaperPlayer?.let { player ->
-            runCatching {
-                player.stop()
-                player.release()
-            }
-        }
-        val player = MediaPlayer()
-        wallpaperPlayer = player
-        runCatching {
-            player.setDataSource(path)
-            player.setSurface(surface)
-            player.isLooping = true
-            player.setVolume(0f, 0f)
-            player.setOnPreparedListener { it.start() }
-            player.setOnErrorListener { _, _, _ -> true }
-            player.prepareAsync()
-        }
-    }
-
-    private fun releaseWallpaper() {
-        wallpaperPlayer?.let { player ->
-            runCatching {
-                player.stop()
-                player.release()
-            }
-        }
-        wallpaperPlayer = null
-        wallpaperSurface?.release()
-        wallpaperSurface = null
-        wallpaperView?.let { view ->
-            view.surfaceTexture?.release()
-            (view.parent as? android.view.ViewGroup)?.removeView(view)
-        }
-        wallpaperView = null
-        wallpaperPath = null
-    }
 
 }
 
-/**
- * MP4 背景的承载 View。
- *
- * 只在 onTouchEvent 里返回 false 不够——TextureView 仍会被当作可命中的子 View，
- * 部分 ROM 上整屏就此失去响应。这里在 dispatchTouchEvent 阶段直接拒绝，
- * 保证父容器把事件继续分发给下面的 ComposeView。
- */
-private class WallpaperTextureView(context: android.content.Context) : TextureView(context) {
-    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean = false
-}
 
 /** 大屏右栏默认占宽比，以及拖拽分栏的上下限——两边都至少留 30% 宽度。 */
 private const val DEFAULT_PANE_SPLIT = 0.5f
@@ -792,15 +636,11 @@ fun AppNavigation(
     editorEditSessions: EditorEditSessionRegistry,
     touchLockActive: Boolean = false,
     onEnterTouchLock: () -> Unit = {},
-    // 侧栏要在自己这一层重画背景图：抽屉需要压住主界面内容，又不能让壁纸消失。
-    backgroundPath: String? = null
 ) {
     val navController = rememberNavController()
     // 抽屉几何（宽度 / 阴影 / 遮罩）用系统密度，内容仍用当前缩放密度：
     // 否则界面缩放 115% 时 1dp 的抽屉阴影会跟着放大，边缘比预设粗一圈。
     val interfaceDensity = LocalDensity.current
-    // 抽屉里重画背景图要用系统密度换算像素：缩放密度算出来的 px 与主界面那张图对不上。
-    val systemDensity = LocalSystemDensity.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
@@ -1693,47 +1533,15 @@ fun AppNavigation(
             drawerContent = {
                 ModalDrawerSheet(
                     drawerShape = RectangleShape,
-                    // 底色透明，背景由下面自己画：抽屉必须挡住主界面内容，但又得留住壁纸，
-                    // 只用纯色底会在侧栏顶部糊出一块死白（SegmentedTabs 轨道、搜索框都变白块）。
-                    drawerContainerColor = Color.Transparent,
+                    drawerContainerColor = settingsPageBackground(),
                     drawerTonalElevation = 0.dp,
                     modifier = Modifier.width(drawerWidth())
                 ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        // 与主界面同一张图、同一尺寸、同一 crop：按屏幕宽高画满，左对齐后裁到抽屉宽，
-                        // 所以抽屉里的画面和右侧露出的部分是连续的，看不出拼接。
-                        if (backgroundPath != null) {
-                            val conf = LocalConfiguration.current
-                            val wPx = with(systemDensity) { conf.screenWidthDp.dp.roundToPx() }
-                            val hPx = with(systemDensity) { conf.screenHeightDp.dp.roundToPx() }
-                            Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(with(systemDensity) { wPx.toDp() })
-                                        .fillMaxHeight()
-                                ) {
-                                    BackgroundImageOverlay(
-                                        path = backgroundPath,
-                                        imageAlpha = 1f,
-                                        startupBitmap = null,
-                                        width = wPx,
-                                        height = hPx
-                                    )
-                                }
-                            }
-                        }
-                        // 轻磨砂：把图压到能读字的对比度，同时保留纹理。
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
+                    CompositionLocalProvider(LocalDensity provides interfaceDensity) {
+                        drawerBody(
+                            drawerState.currentValue == DrawerValue.Open ||
+                                drawerState.targetValue == DrawerValue.Open
                         )
-                        CompositionLocalProvider(LocalDensity provides interfaceDensity) {
-                            drawerBody(
-                                drawerState.currentValue == DrawerValue.Open ||
-                                    drawerState.targetValue == DrawerValue.Open
-                            )
-                        }
                     }
                 }
             }
