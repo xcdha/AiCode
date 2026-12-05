@@ -1688,9 +1688,11 @@ fun AppNavigation(
             drawerContent = {
                 ModalDrawerSheet(
                     drawerShape = RectangleShape,
-                    // 抽屉用实底（卡片色）：页面底色在有背景时是透明的，沿用会让抽屉变全透，
-                    // 主界面的标题、输入框、底部工具栏会直接叠在抽屉内容上。
-                    drawerContainerColor = MaterialTheme.colorScheme.surface,
+                    // 抽屉用完全不透明的卡片色：layeredScheme.surface 在设了背景图时是
+                    // 0.62 alpha 的磨砂面，只挡 62%，主界面的「有什么可以帮你的？」、输入框、
+                    // 底部工具栏会透出 38% 叠在抽屉文字上。这里把 alpha 提回 1，
+                    // 背景纹理交给最上层的水印图给，抽屉本身不透。
+                    drawerContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 1f),
                     drawerTonalElevation = 0.dp,
                     modifier = Modifier.width(drawerWidth())
                 ) {
