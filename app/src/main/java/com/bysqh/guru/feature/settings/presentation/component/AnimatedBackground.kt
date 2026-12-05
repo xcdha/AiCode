@@ -102,6 +102,22 @@ private fun <T> BackgroundAndroidView(
     }
 }
 
+/**
+ * 背景是否应当播放/解码。
+ *
+ * 抽成纯函数的原因：`isShown` 与 `windowVisibility` 只有在真正附加到窗口后才可靠，
+ * Robolectric 中 view 附加后 `windowVisibility` 仍是 GONE(8)，用它们直接断言会把
+ * 平台差异误报成实现缺陷。这里对状态做显式建模，真机由 View 回调驱动，单测可直接传值。
+ */
+internal fun isActiveState(
+    disposed: Boolean,
+    resumed: Boolean,
+    attached: Boolean,
+    shown: Boolean,
+    windowVisible: Boolean,
+    hasSize: Boolean
+): Boolean = !disposed && resumed && attached && shown && windowVisible && hasSize
+
 private fun View.configureAsPassiveBackground() {
     isFocusable = false
     isFocusableInTouchMode = false
@@ -176,12 +192,20 @@ internal abstract class BackgroundCanvasAndroidView(context: Context) : View(con
     }
 
     private fun updateActive() {
-        val next = !disposed && resumed && attached && isShown &&
-            windowVisibility == VISIBLE && width > 0 && height > 0
+        val next = shouldBeActive()
         if (active == next) return
         active = next
         onActiveChanged(next)
     }
+
+    private fun shouldBeActive(): Boolean = isActiveState(
+        disposed = disposed,
+        resumed = resumed,
+        attached = attached,
+        shown = isShown,
+        windowVisible = windowVisibility == VISIBLE,
+        hasSize = width > 0 && height > 0
+    )
 
     protected abstract fun onPathChanged(path: String)
     protected abstract fun onActiveChanged(active: Boolean)
@@ -472,7 +496,16 @@ internal class VideoTextureBackgroundAndroidView(
     private fun updateVisible() {
         // Short-circuit attachment guards callbacks dispatched by the framework constructor.
         if (!attached) return
-        controller.setVisible(!disposed && isShown && windowVisibility == VISIBLE && width > 0 && height > 0)
+        controller.setVisible(
+            isActiveState(
+                disposed = disposed,
+                resumed = true,
+                attached = attached,
+                shown = isShown,
+                windowVisible = windowVisibility == VISIBLE,
+                hasSize = width > 0 && height > 0
+            )
+        )
     }
 
     private fun updateCenterCrop() {
