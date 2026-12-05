@@ -67,7 +67,7 @@ val gitCommitCountOutput = providers.exec {
 
 // 本机这条线的提交数比上游少 1000+（重建过基座），不加偏移会触发
 // INSTALL_FAILED_VERSION_DOWNGRADE：设备上装过的旧包 versionCode 更高。
-const val VERSION_CODE_BASE = 1000
+val VERSION_CODE_BASE = 1000
 
 fun gitCommitCount(): Int = try {
     (gitCommitCountOutput.get().trim().toIntOrNull() ?: 1) + VERSION_CODE_BASE
