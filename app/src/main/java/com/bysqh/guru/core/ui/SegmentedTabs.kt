@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -49,11 +50,25 @@ fun SegmentedTabs(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    // false：轨道与滑块都取半透色，让背景壁纸透上来（侧栏顶部用）。
+    //       true：沿用卡片实底（设置页、弹窗里用，那些地方底下没有壁纸）。
+    elevated: Boolean = true,
     selectedContentColor: Color = MaterialTheme.colorScheme.onSurface
 ) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val trackColor = MaterialTheme.semanticColors.mutedSurface
-    val thumbColor = if (dark) MaterialTheme.semanticColors.capsuleSurface else MaterialTheme.semanticColors.cardSurface
+    val trackColor = if (elevated) {
+        MaterialTheme.semanticColors.mutedSurface
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+    }
+    val thumbColor = if (elevated) {
+        if (dark) MaterialTheme.semanticColors.capsuleSurface else MaterialTheme.semanticColors.cardSurface
+    } else {
+        // 水位滑块：浅色下要压得住轨道，深色下要浮在轨道上，所以两边都给 0.55 的白/黑。
+        if (dark) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f).compositeOver(trackColor).copy(alpha = 0.85f)
+    }
+    val thumbShadow = if (elevated) 2.dp else 0.dp
 
     BoxWithConstraints(
         modifier = modifier
@@ -78,7 +93,7 @@ fun SegmentedTabs(
                 .fillMaxHeight(),
             shape = RoundedCornerShape(9.dp),
             color = thumbColor,
-            shadowElevation = 2.dp,
+            shadowElevation = thumbShadow,
             content = {}
         )
         Row(modifier = Modifier.fillMaxSize()) {

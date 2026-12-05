@@ -324,6 +324,8 @@ fun ChatDrawerContent(
                 stringResource(R.string.drawer_tab_files)
             ),
             onSelect = { selectedTab = it },
+            // 水位背景：轨道与滑块都半透，让壁纸透上来；实底会在侧栏顶部糊成一块白。
+            elevated = false,
             selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
         )
 
@@ -1016,8 +1018,9 @@ private fun ChatSearchField(
                     }
                 }
             },
-        containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
-            .compositeOver(MaterialTheme.semanticColors.cardSurface),
+        // 水位搜索框：不 compositeOver 任何卡片色。cardSurface 在设了背景图时是
+        // 0.62 alpha 的磨砂面，叠完 alpha 会被 Surface 重新算成实色，侧栏顶部就成白块。
+        containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
         placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
         trailing = if (query.isEmpty()) null else {
             {
