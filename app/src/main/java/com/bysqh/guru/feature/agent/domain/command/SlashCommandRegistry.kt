@@ -10,7 +10,6 @@ import com.bysqh.guru.feature.plugin.domain.PluginManager
 import javax.inject.Inject
 import java.io.IOException
 import java.io.InterruptedIOException
-import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -22,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.withLock
 
 /**
  * 斜杠命令注册表：聚合内置命令（[ActionCommandHandler]）与已启用技能，
@@ -55,8 +55,12 @@ class SlashCommandRegistry @Inject constructor(
 
     private val _commands = MutableStateFlow<List<SlashCommand>>(emptyList())
 
-    /** 并发刷新只允许最新请求提交快照，避免构造期空快照覆盖显式 refresh 的结果。 */
-    private val refreshRevision = AtomicLong(0)
+    /** 刷新扫描串行执行，提交快照与刷新序号分配用同一把锁，避免旧扫描覆盖新结果。 */
+    private val refreshLock = Any()
+    private var refreshRevision = 0L
+    private val refreshMutex = kotlinx.coroutines.sync.Mutex()
+
+    private fun nextRefreshRevision(): Long = synchronized(refreshLock) { ++refreshRevision }
 
     /** `/` 菜单展示的命令列表。 */
     val commands: StateFlow<List<SlashCommand>> = _commands.asStateFlow()
@@ -70,7 +74,7 @@ class SlashCommandRegistry @Inject constructor(
 
     init {
         // 先同步分配初次刷新序号，再 launch，确保构造期扫描不会因线程调度晚启动而拿到更大的序号。
-        val initialRevision = refreshRevision.incrementAndGet()
+        val initialRevision = nextRefreshRevision()
         refreshScope.launch { refreshInternal(force = false, revision = initialRevision) }
         pluginManager?.let { pm ->
             refreshScope.launch {
@@ -81,31 +85,41 @@ class SlashCommandRegistry @Inject constructor(
 
     /** 重新扫描技能并重建菜单。涉及文件 IO，调用方应在 IO 上下文调用。 */
     suspend fun refresh(force: Boolean = false) {
-        val revision = refreshRevision.incrementAndGet()
+        val revision = nextRefreshRevision()
         refreshInternal(force, revision)
     }
 
     private suspend fun refreshInternal(force: Boolean, revision: Long) {
-        runInterruptible(Dispatchers.IO) {
-            if (force) skillRepository.refreshDirectoryCache()
-            val nextSkills = try {
-                skillRepository.listSkills()
-            } catch (error: IOException) {
-                if (error is InterruptedIOException) throw error
-                if (error is RemoteAgentConfigIdentityChangedException) {
-                    FileLogger.d(TAG, "斜杠命令技能清单等待连接就绪")
-                } else {
-                    FileLogger.w(TAG, "斜杠命令技能清单暂不可用", error)
-                }
-                emptyList()
+        synchronized(refreshLock) {
+            if (refreshRevision != revision) return
+        }
+        refreshMutex.withLock {
+            // 等锁期间可能又有新请求；过期扫描不再读取仓库，也不会与 Mock/IO 状态并发。
+            synchronized(refreshLock) {
+                if (refreshRevision != revision) return@withLock
             }
-            if (refreshRevision.get() != revision) return@runInterruptible
-            skills = nextSkills
-            _commands.value = buildCommands()
+            val nextSkills = runInterruptible(Dispatchers.IO) {
+                if (force) skillRepository.refreshDirectoryCache()
+                try {
+                    skillRepository.listSkills()
+                } catch (error: IOException) {
+                    if (error is InterruptedIOException) throw error
+                    if (error is RemoteAgentConfigIdentityChangedException) {
+                        FileLogger.d(TAG, "斜杠命令技能清单等待连接就绪")
+                    } else {
+                        FileLogger.w(TAG, "斜杠命令技能清单暂不可用", error)
+                    }
+                    emptyList()
+                }
+            }
+            synchronized(refreshLock) {
+                if (refreshRevision != revision) return@withLock
+                skills = nextSkills
+                _commands.value = buildCommands()
+            }
         }
     }
 
-    private fun buildCommands(): List<SlashCommand> = buildList {
         actions.forEach {
             add(
                 SlashCommand(

@@ -9,6 +9,8 @@ import com.bysqh.guru.feature.agent.domain.skill.SkillRepository
 import com.bysqh.guru.feature.workspace.domain.model.Workspace
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.util.concurrent.CountDownLatch
@@ -72,13 +74,11 @@ class SlashCommandRegistryTest {
     fun slowerConstructorRefreshCannotOverwriteNewerExplicitRefresh() = runBlocking {
         val firstStarted = CountDownLatch(1)
         val releaseFirst = CountDownLatch(1)
-        val firstFinished = CountDownLatch(1)
         val calls = AtomicInteger()
         every { skillRepository.listSkills() } answers {
             if (calls.incrementAndGet() == 1) {
                 firstStarted.countDown()
                 check(releaseFirst.await(5, TimeUnit.SECONDS)) { "timed out waiting to release initial scan" }
-                firstFinished.countDown()
                 emptyList()
             } else {
                 listOf(skill("pdf-report", "生成 PDF 报告"), skill("aaa", "最前"))
@@ -88,15 +88,12 @@ class SlashCommandRegistryTest {
         // 构造器立即启动一个异步空快照；先让它卡在 IO，再提交较新的显式刷新。
         val registry = registry(usage, compress, init)
         assertTrue("initial refresh never started", firstStarted.await(5, TimeUnit.SECONDS))
-        registry.refresh()
-        assertEquals(
-            listOf("compress", "init", "usage", "aaa", "pdf-report"),
-            registry.commands.value.map { it.name }
-        )
+        // 显式刷新在当前测试线程立即分配新 revision，随后因锁等待初始扫描完成。
+        val latestRefresh = async(start = CoroutineStart.UNDISPATCHED) { registry.refresh() }
+        releaseFirst.countDown()
+        latestRefresh.await()
 
         // 旧刷新最后完成，也不得把较新的 skill 快照覆盖成空列表。
-        releaseFirst.countDown()
-        assertTrue("initial refresh never completed", firstFinished.await(5, TimeUnit.SECONDS))
         assertEquals(
             listOf("compress", "init", "usage", "aaa", "pdf-report"),
             registry.commands.value.map { it.name }
