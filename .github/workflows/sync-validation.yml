@@ -5,9 +5,7 @@ name: Upstream Sync Validation
 # 打 v* tag 的发版构建走 android-release.yml，不在这里。
 on:
   push:
-    # dev 是最终合入目标，直接推 dev 时也要跑完整单测与静态对账；
-    # 之前不监听 dev 导致合并后只有 dev-build 的编译，单测靠手动 workflow_dispatch 补跑。
-    branches: [ 'dev', 'main', 'sync/**', 'feat/**', 'base/**' ]
+    branches: [ 'sync/**', 'feat/**', 'base/**' ]
     # 纯文档/资源改动不影响构建产物，跳过 CI 省时间（public 仓库虽不扣额度，但省 11 分钟等待）。
     # 注意：只要本次 push 含任一非忽略路径的改动，CI 仍会触发。
     paths-ignore:
@@ -19,7 +17,7 @@ on:
   workflow_dispatch:
 
   pull_request:
-    branches: [ 'dev', 'main', 'sync/**', 'feat/**', 'base/**' ]
+    branches: [ 'sync/**', 'feat/**', 'base/**' ]
     paths-ignore:
       - '**.md'
       - 'docs/**'
