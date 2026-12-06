@@ -72,13 +72,13 @@ internal fun decodeBackgroundBitmap(path: String, maxWidth: Int, maxHeight: Int)
  */
 internal fun decodeVideoFirstFrame(path: String): ImageBitmap? = runCatching {
     val retriever = android.media.MediaMetadataRetriever()
-    try {
+    val bitmap: android.graphics.Bitmap? = try {
         retriever.setDataSource(path)
         retriever.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-            ?.asImageBitmap()
     } finally {
         runCatching { retriever.release() }
     }
+    bitmap?.asImageBitmap()
 }.getOrNull()
 
 /**
@@ -117,12 +117,13 @@ internal fun BackgroundImageSheet(
     val previewBitmap by produceState<ImageBitmap?>(initialValue = null, imagePath, mediaKind) {
         value = imagePath?.let { path ->
             withContext(Dispatchers.IO) {
-                when (mediaKind) {
+                val decoded: ImageBitmap? = when (mediaKind) {
                     BackgroundMediaKind.IMAGE, BackgroundMediaKind.GIF,
                     BackgroundMediaKind.ANIMATED_WEBP -> decodeBackgroundBitmap(path, 1024, 1024)
                     BackgroundMediaKind.MP4, BackgroundMediaKind.MOTION_PHOTO ->
                         decodeVideoFirstFrame(path)
                 }
+                decoded
             }
         }
     }
@@ -238,6 +239,19 @@ internal fun BackgroundImageSheet(
                 ) {
                     Text(stringResource(R.string.settings_background_image_pick_file))
                 }
+            }
+            // 移除背景单独一行：和两个选择入口挤在同一行时会被压缩到显示不全。
+            OutlinedButton(
+                onClick = {
+                    onRemove()
+                    onDismiss()
+                },
+                enabled = imagePath != null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = Spacing.sm)
+            ) {
+                Text(stringResource(R.string.settings_background_image_remove))
             }
         }
     }
