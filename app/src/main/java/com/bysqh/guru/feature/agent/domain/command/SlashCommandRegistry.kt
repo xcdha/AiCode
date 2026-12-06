@@ -69,7 +69,9 @@ class SlashCommandRegistry @Inject constructor(
     )
 
     init {
-        refreshScope.launch { refresh() }
+        // 先同步分配初次刷新序号，再 launch，确保构造期扫描不会因线程调度晚启动而拿到更大的序号。
+        val initialRevision = refreshRevision.incrementAndGet()
+        refreshScope.launch { refreshInternal(force = false, revision = initialRevision) }
         pluginManager?.let { pm ->
             refreshScope.launch {
                 pm.plugins.collect { refresh() }
@@ -79,9 +81,11 @@ class SlashCommandRegistry @Inject constructor(
 
     /** 重新扫描技能并重建菜单。涉及文件 IO，调用方应在 IO 上下文调用。 */
     suspend fun refresh(force: Boolean = false) {
-        // init、工作区切换和插件变更都可能并发触发。给每次刷新发序号，慢到达的旧快照
-        // 不得在较新的刷新完成后再覆盖菜单（尤其是构造期空技能快照覆盖当前工作区结果）。
         val revision = refreshRevision.incrementAndGet()
+        refreshInternal(force, revision)
+    }
+
+    private suspend fun refreshInternal(force: Boolean, revision: Long) {
         runInterruptible(Dispatchers.IO) {
             if (force) skillRepository.refreshDirectoryCache()
             val nextSkills = try {
