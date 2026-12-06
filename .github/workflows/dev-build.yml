@@ -31,6 +31,12 @@ jobs:
           # versionCode = git rev-list --count HEAD + 1，浅克隆会算成 1，必须完整历史。
           fetch-depth: 0
 
+      - name: Fetch upstream RC6 version tag
+        run: |
+          git fetch https://github.com/jieapi/AiCode.git \
+            refs/tags/v1.14.0-rc6:refs/tags/v1.14.0-rc6
+          git show-ref --verify refs/tags/v1.14.0-rc6
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:

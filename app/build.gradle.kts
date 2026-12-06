@@ -28,7 +28,9 @@ if (keystorePropertiesFile.exists()) {
 // 直接 fork 会让缓存条目被丢弃（external process started）。
 val gitDescribeOutput = providers.exec {
     workingDir = rootProject.projectDir
-    commandLine("git", "describe", "--tags", "--always", "--dirty", "--match", "v*")
+    // dev 还保留着旧线上的 v1.14.0-rc5 tag，git describe 按拓扑距离会误选它；
+    // 排除 rc5 后使用 Dev Build workflow fetch 的上游 rc6 tag 作为版本基线。
+    commandLine("git", "describe", "--tags", "--always", "--dirty", "--match", "v*", "--exclude", "v1.14.0-rc5")
     isIgnoreExitValue = true
 }.standardOutput.asText
 
