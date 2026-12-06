@@ -120,6 +120,7 @@ class SlashCommandRegistry @Inject constructor(
         }
     }
 
+    private fun buildCommands(): List<SlashCommand> = buildList {
         actions.forEach {
             add(
                 SlashCommand(
