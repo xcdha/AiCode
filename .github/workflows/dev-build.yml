@@ -132,6 +132,7 @@ jobs:
           ./gradlew :app:testArmsoloReleaseUnitTest
           --tests 'com.bysqh.guru.feature.plugin.presentation.PluginHostUiAssetsTest'
           --tests 'com.bysqh.guru.feature.plugin.presentation.PluginWebSecurityTest'
+          --tests 'com.bysqh.guru.feature.agent.domain.command.SlashCommandRegistryTest'
           --stacktrace
 
       - name: Build arm64 Release APK

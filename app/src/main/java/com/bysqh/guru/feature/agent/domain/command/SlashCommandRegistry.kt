@@ -10,6 +10,7 @@ import com.bysqh.guru.feature.plugin.domain.PluginManager
 import javax.inject.Inject
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -54,6 +55,9 @@ class SlashCommandRegistry @Inject constructor(
 
     private val _commands = MutableStateFlow<List<SlashCommand>>(emptyList())
 
+    /** 并发刷新只允许最新请求提交快照，避免构造期空快照覆盖显式 refresh 的结果。 */
+    private val refreshRevision = AtomicLong(0)
+
     /** `/` 菜单展示的命令列表。 */
     val commands: StateFlow<List<SlashCommand>> = _commands.asStateFlow()
 
@@ -74,20 +78,27 @@ class SlashCommandRegistry @Inject constructor(
     }
 
     /** 重新扫描技能并重建菜单。涉及文件 IO，调用方应在 IO 上下文调用。 */
-    suspend fun refresh(force: Boolean = false) = runInterruptible(Dispatchers.IO) {
-        if (force) skillRepository.refreshDirectoryCache()
-        try {
-            skills = skillRepository.listSkills()
-        } catch (error: IOException) {
-            if (error is InterruptedIOException) throw error
-            skills = emptyList()
-            if (error is RemoteAgentConfigIdentityChangedException) {
-                FileLogger.d(TAG, "斜杠命令技能清单等待连接就绪")
-            } else {
-                FileLogger.w(TAG, "斜杠命令技能清单暂不可用", error)
+    suspend fun refresh(force: Boolean = false) {
+        // init、工作区切换和插件变更都可能并发触发。给每次刷新发序号，慢到达的旧快照
+        // 不得在较新的刷新完成后再覆盖菜单（尤其是构造期空技能快照覆盖当前工作区结果）。
+        val revision = refreshRevision.incrementAndGet()
+        runInterruptible(Dispatchers.IO) {
+            if (force) skillRepository.refreshDirectoryCache()
+            val nextSkills = try {
+                skillRepository.listSkills()
+            } catch (error: IOException) {
+                if (error is InterruptedIOException) throw error
+                if (error is RemoteAgentConfigIdentityChangedException) {
+                    FileLogger.d(TAG, "斜杠命令技能清单等待连接就绪")
+                } else {
+                    FileLogger.w(TAG, "斜杠命令技能清单暂不可用", error)
+                }
+                emptyList()
             }
+            if (refreshRevision.get() != revision) return@runInterruptible
+            skills = nextSkills
+            _commands.value = buildCommands()
         }
-        _commands.value = buildCommands()
     }
 
     private fun buildCommands(): List<SlashCommand> = buildList {
