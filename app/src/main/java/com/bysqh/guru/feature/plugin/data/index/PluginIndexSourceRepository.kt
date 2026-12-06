@@ -33,7 +33,7 @@ data class PluginIndexSource(
 }
 
 object PluginIndexDefaults {
-    const val OFFICIAL_URL = "https://raw.githubusercontent.com/jieapi/Guru-Plugins-Store/main/index.json"
+    const val OFFICIAL_URL = "https://raw.githubusercontent.com/xcdha/Guru-Plugins-Store/main/index.json"
     const val OFFICIAL_NAME = "Guru Plugins"
     const val OFFICIAL_ID = "guru.official"
 
