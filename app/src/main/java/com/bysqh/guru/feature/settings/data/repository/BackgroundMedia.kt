@@ -8,17 +8,39 @@ import java.util.zip.CRC32
 
 /** Path classification is for rendering; imports are classified from bytes, never from a URI/MIME. */
 internal enum class BackgroundMediaKind {
-    IMAGE, GIF, MP4, ANIMATED_WEBP;
+    IMAGE, GIF, MP4, ANIMATED_WEBP,
+
+    /**
+     * 动态照片（JPEG 里内嵌视频）抽出的视频。播放方式与 [MP4] 完全相同，
+     * 单独成一个枚举值只为了在设置页显示正确的来源类型，而不是把用户选的
+     * 一张照片说成「MP4 视频」。
+     */
+    MOTION_PHOTO;
 
     companion object {
-        fun fromPath(path: String?): BackgroundMediaKind = when (
-            path?.substringBefore('?')?.substringBefore('#')?.substringAfterLast('.', "")?.lowercase(Locale.ROOT)
-        ) {
-            "gif" -> GIF
-            "mp4" -> MP4
-            // The drawable also handles a static WebP; no second persisted type field is needed.
-            "webp" -> ANIMATED_WEBP
-            else -> IMAGE
+        /** 动态照片视频的独立后缀（数据仍是标准 MP4，MediaPlayer 可直接播）。 */
+        const val MOTION_PHOTO_SUFFIX = ".motion.mp4"
+
+        /**
+         * 导入时用于落盘的完整后缀，统一带前导点。
+         * [BackgroundMediaSlice.extension] 存不带点的扩展名，两者只在这里换算，
+         * 避免调用方各自拼 "." 造成 `.motion.mp4` 变成 `..motion.mp4`。
+         */
+        fun fileSuffixFor(slice: BackgroundMediaSlice): String =
+            if (slice.kind == MOTION_PHOTO) MOTION_PHOTO_SUFFIX else "." + slice.extension
+
+        /** 按导入时保存的文件名判断类型；不看 MIME，也不依赖原文件的扩展名。 */
+        fun fromPath(path: String?): BackgroundMediaKind {
+            val name = path?.substringBefore('?')?.substringBefore('#')?.lowercase(Locale.ROOT) ?: return IMAGE
+            // 动态照片要先于普通 mp4 判断，否则会被 .mp4 规则吞掉。
+            if (name.endsWith(MOTION_PHOTO_SUFFIX)) return MOTION_PHOTO
+            return when (name.substringAfterLast('.', "")) {
+                "gif" -> GIF
+                "mp4" -> MP4
+                // The drawable also handles a static WebP; no second persisted type field is needed.
+                "webp" -> ANIMATED_WEBP
+                else -> IMAGE
+            }
         }
     }
 }
@@ -355,7 +377,12 @@ internal object BackgroundMedia {
             if (tried.size > MAX_MOTION_CANDIDATES) return null
             return try {
                 validateMp4(r, start, r.length)
-                BackgroundMediaSlice(BackgroundMediaKind.MP4, "mp4", start, r.length - start)
+                BackgroundMediaSlice(
+                    BackgroundMediaKind.MOTION_PHOTO,
+                    BackgroundMediaKind.MOTION_PHOTO_SUFFIX,
+                    start,
+                    r.length - start
+                )
             } catch (_: IOException) {
                 // Invalid metadata or a damaged movie must not discard the valid still photo.
                 null

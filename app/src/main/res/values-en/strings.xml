@@ -341,6 +341,9 @@
     <string name="settings_background_kind_mp4">MP4 video background</string>
     <string name="settings_background_kind_animated_webp">Animated image background</string>
     <string name="settings_background_kind_image">Static image background</string>
+    <string name="settings_background_kind_motion_photo">Motion photo background</string>
+    <string name="settings_background_preview_loading">Generating preview…</string>
+    <string name="settings_background_image_pick_file">Choose from files</string>
     <string name="provider_cache_anthropic_title">Anthropic cache breakpoints</string>
     <string name="provider_cache_anthropic_subtitle">Mark system/tools/messages prefixes with explicit cache breakpoints to cut repeated input cost</string>
     <string name="provider_cache_openai_chat_title">OpenAI-compatible cache key</string>

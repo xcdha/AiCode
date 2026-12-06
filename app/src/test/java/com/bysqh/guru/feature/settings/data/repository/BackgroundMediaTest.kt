@@ -27,7 +27,9 @@ class BackgroundMediaTest {
             "/private/bg.MP4?ignored=1#fragment" to BackgroundMediaKind.MP4,
             "/private/bg.WeBp" to BackgroundMediaKind.ANIMATED_WEBP,
             "/private/not.gif/background" to BackgroundMediaKind.IMAGE,
-            "/private/bg.mp4.bak" to BackgroundMediaKind.IMAGE
+            "/private/bg.mp4.bak" to BackgroundMediaKind.IMAGE,
+            "/private/bg_1.motion.mp4" to BackgroundMediaKind.MOTION_PHOTO,
+            "/private/BG_2.MOTION.MP4?x=1" to BackgroundMediaKind.MOTION_PHOTO
         )
         cases.forEach { (path, expected) -> assertEquals(path, expected, BackgroundMediaKind.fromPath(path)) }
     }
@@ -255,9 +257,16 @@ class BackgroundMediaTest {
         assertTrue(error.message.orEmpty().contains("512 MiB"))
     }
 
-    private fun assertVideoSlice(bytes: ByteArray, slice: BackgroundMediaSlice, video: ByteArray) {
-        assertEquals(BackgroundMediaKind.MP4, slice.kind)
-        assertEquals("mp4", slice.extension)
+    private fun assertVideoSlice(
+        bytes: ByteArray,
+        slice: BackgroundMediaSlice,
+        video: ByteArray,
+        kind: BackgroundMediaKind = BackgroundMediaKind.MOTION_PHOTO
+    ) {
+        assertEquals(kind, slice.kind)
+        // 动态照片与普通 MP4 的数据完全相同，只有保存后缀区分来源。
+        assertEquals(if (kind == BackgroundMediaKind.MOTION_PHOTO) ".motion.mp4" else ".mp4",
+            BackgroundMediaKind.fileSuffixFor(slice))
         assertEquals(video.size.toLong(), slice.length)
         val extracted = bytes.copyOfRange(slice.offset.toInt(), (slice.offset + slice.length).toInt())
         assertArrayEquals(video, extracted)

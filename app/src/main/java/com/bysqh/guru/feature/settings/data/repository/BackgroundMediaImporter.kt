@@ -45,7 +45,11 @@ internal class BackgroundMediaImporter(
                     val input = openSource() ?: throw IOException("无法打开所选背景文件")
                     input.use { copyBounded(it, source, checkCancelled) }
                     val media = BackgroundMedia.inspect(source, checkCancelled)
-                    val destination = File.createTempFile("bg_", ".${media.extension}", directory)
+                    val destination = File.createTempFile(
+                        "bg_",
+                        BackgroundMediaKind.fileSuffixFor(media),
+                        directory
+                    )
                     target = destination
                     copySlice(source, destination, media, checkCancelled)
                     deleteTemporary(source)

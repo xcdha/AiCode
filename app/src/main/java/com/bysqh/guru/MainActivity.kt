@@ -1948,7 +1948,8 @@ private fun BackgroundImageOverlay(path: String?, imageAlpha: Float, startupBitm
             path = imagePath,
             modifier = Modifier.fillMaxSize().backgroundWithOverlayHoles(overlayState.bounds, imageAlpha)
         )
-        BackgroundMediaKind.MP4 -> VideoBackgroundView(
+        // 动态照片抽出的视频与普通 MP4 播放方式完全相同，只是来源类型不同。
+        BackgroundMediaKind.MP4, BackgroundMediaKind.MOTION_PHOTO -> VideoBackgroundView(
             path = imagePath,
             modifier = Modifier.fillMaxSize().backgroundWithOverlayHoles(overlayState.bounds, imageAlpha)
         )

@@ -3,12 +3,16 @@ package com.bysqh.guru.feature.settings.presentation.component
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -61,6 +65,23 @@ internal fun decodeBackgroundBitmap(path: String, maxWidth: Int, maxHeight: Int)
     }.getOrNull()
 
 /**
+ * 取视频首帧做缩略图。只用于设置页预览，不影响全局背景的播放路径。
+ *
+ * MediaMetadataRetriever 在部分机型对转码/截断文件会抛异常，失败返回 null，
+ * 由调用方显示占位而不是让整个弹窗崩掉。
+ */
+internal fun decodeVideoFirstFrame(path: String): ImageBitmap? = runCatching {
+    val retriever = android.media.MediaMetadataRetriever()
+    try {
+        retriever.setDataSource(path)
+        retriever.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            ?.asImageBitmap()
+    } finally {
+        runCatching { retriever.release() }
+    }
+}.getOrNull()
+
+/**
  * 自定义背景图设置弹窗：缩略图预览 + 透明度滑块 + 选图/移除。
  *
  * @param imagePath 当前背景图路径，null 表示未设置。
@@ -82,17 +103,26 @@ internal fun BackgroundImageSheet(
 ) {
     val sheetState = rememberModalBottomSheetState()
     val context = LocalContext.current
-    // 静态图、GIF、动态 WebP、动态照片与 MP4 都从同一入口选择；格式按文件字节判定，不看扩展名。
-    val imagePicker = rememberLauncherForActivityResult(
+    // 主入口保持相册体验：PickVisualMedia 走系统照片选择器，图片与视频可在同一界面浏览。
+    // 部分 ROM 的照片选择器只列图片，视频/动态照片用下面的次入口从文件里挑。
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri -> if (uri != null) onPickImage(uri) }
+    val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) onPickImage(uri) }
 
-    // 缩略图预览：静态图按屏幕宽度采样解码；动图/视频在全局背景层实际播放，这里只提示类型。
     val mediaKind = BackgroundMediaKind.fromPath(imagePath)
+    // 预览统一走「第一帧」：静态图、GIF、动态 WebP 都是图片解码；MP4 与动态照片取视频首帧。
     val previewBitmap by produceState<ImageBitmap?>(initialValue = null, imagePath, mediaKind) {
-        value = imagePath?.takeIf { mediaKind == BackgroundMediaKind.IMAGE }?.let { path ->
+        value = imagePath?.let { path ->
             withContext(Dispatchers.IO) {
-                decodeBackgroundBitmap(path, 1024, 1024)
+                when (mediaKind) {
+                    BackgroundMediaKind.IMAGE, BackgroundMediaKind.GIF,
+                    BackgroundMediaKind.ANIMATED_WEBP -> decodeBackgroundBitmap(path, 1024, 1024)
+                    BackgroundMediaKind.MP4, BackgroundMediaKind.MOTION_PHOTO ->
+                        decodeVideoFirstFrame(path)
+                }
             }
         }
     }
@@ -119,28 +149,42 @@ internal fun BackgroundImageSheet(
                 modifier = Modifier.padding(bottom = Spacing.md)
             )
 
-            if (previewBitmap != null) {
-                Image(
-                    bitmap = previewBitmap!!,
-                    contentDescription = stringResource(R.string.settings_background_image),
-                    contentScale = ContentScale.Crop,
+            if (imagePath != null) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(160.dp)
                         .clip(RoundedCornerShape(12.dp))
-                )
-                Spacer(Modifier.height(Spacing.lg))
-            } else if (imagePath != null) {
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = androidx.compose.ui.Alignment.Center
+                ) {
+                    val frame = previewBitmap
+                    if (frame != null) {
+                        Image(
+                            bitmap = frame,
+                            contentDescription = stringResource(R.string.settings_background_image),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.settings_background_preview_loading),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 Text(
                     text = when (mediaKind) {
                         BackgroundMediaKind.GIF -> stringResource(R.string.settings_background_kind_gif)
                         BackgroundMediaKind.MP4 -> stringResource(R.string.settings_background_kind_mp4)
+                        BackgroundMediaKind.MOTION_PHOTO -> stringResource(R.string.settings_background_kind_motion_photo)
                         BackgroundMediaKind.ANIMATED_WEBP -> stringResource(R.string.settings_background_kind_animated_webp)
                         BackgroundMediaKind.IMAGE -> stringResource(R.string.settings_background_kind_image)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = Spacing.md)
+                    modifier = Modifier.padding(top = Spacing.xs, bottom = Spacing.sm)
                 )
             }
 
@@ -178,21 +222,21 @@ internal fun BackgroundImageSheet(
             ) {
                 Button(
                     onClick = {
-                        imagePicker.launch(arrayOf("image/*", "video/mp4"))
+                        photoPicker.launch(
+                            PickVisualMediaRequest(
+                                ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                            )
+                        )
                     },
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(stringResource(R.string.settings_background_image_pick))
                 }
                 OutlinedButton(
-                    onClick = {
-                        onRemove()
-                        onDismiss()
-                    },
-                    enabled = imagePath != null,
+                    onClick = { filePicker.launch(arrayOf("image/*", "video/mp4")) },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(stringResource(R.string.settings_background_image_remove))
+                    Text(stringResource(R.string.settings_background_image_pick_file))
                 }
             }
         }
