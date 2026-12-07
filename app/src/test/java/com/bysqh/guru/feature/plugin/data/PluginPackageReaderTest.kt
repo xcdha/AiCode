@@ -134,7 +134,7 @@ class PluginPackageReaderTest {
         val limits = PluginPackageReader.Limits()
 
         val indexClient = File(
-            root, "app/src/main/java/com/aicode/feature/plugin/data/index/PluginIndexClient.kt"
+            root, "app/src/main/java/com/bysqh/guru/feature/plugin/data/index/PluginIndexClient.kt"
         ).readText()
         // 源码里写的是 `64L * 1024 * 1024` 这类表达式，这里按乘积算出实际值再比对。
         val raw = Regex("MAX_ARCHIVE_BYTES = ([0-9L* ]+)").find(indexClient)?.groupValues?.get(1)
