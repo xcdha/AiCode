@@ -913,9 +913,9 @@ class LinuxContainerEngine @Inject constructor(
         if (!workspace.isDirectory || workspace.path == "/" || workspace == appFiles) {
             throw IllegalArgumentException("LSP_WORKSPACE_INVALID")
         }
-        val aicodeDir = containerInstaller.aicodeDir.canonicalFile
+        val guruDir = containerInstaller.guruDir.canonicalFile
         val lspRoot = java.io.File(appFiles, "lsp").canonicalFile
-        for (dir in listOf(rootfs, lspRoot, aicodeDir)) {
+        for (dir in listOf(rootfs, lspRoot, guruDir)) {
             if (workspace == dir || workspace.path.startsWith(dir.path + java.io.File.separator)) {
                 throw IllegalArgumentException("LSP_WORKSPACE_INVALID")
             }
