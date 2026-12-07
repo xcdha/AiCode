@@ -1,5 +1,7 @@
 package com.bysqh.guru.feature.plugin.domain
 
+import kotlinx.serialization.json.JsonObject
+
 /** `contributes` 里指向包内文件的一条贡献。[file] 相对于包根目录。 */
 data class PluginContributionRef(val id: String, val file: String)
 
@@ -99,6 +101,32 @@ data class PluginLanguageRef(
     val grammar: String,
     val extensions: List<String> = emptyList(),
     val filenames: List<String> = emptyList()
+)
+
+/**
+ * `contributes.completions` 声明的一份补全词表。宿主按扩展名 / 文件名把词表并入
+ * 编辑器补全候选，文件是 UTF-8 JSON（`{"words": [...]}`），不要求插件提供运行时。
+ */
+data class PluginCompletionRef(
+    val id: String,
+    val file: String,
+    val extensions: List<String> = emptyList(),
+    val filenames: List<String> = emptyList()
+)
+
+/**
+ * `contributes.languageServers` 声明一个本地 LSP server。命令必须是容器 PATH 中已存在的
+ * 可执行文件，不接受包内或文件系统路径；声明本身不会安装或启动任何进程。
+ */
+data class PluginLanguageServerRef(
+    val id: String,
+    val name: LocalizedText,
+    val languageId: String,
+    val extensions: List<String> = emptyList(),
+    val filenames: List<String> = emptyList(),
+    val command: List<String>,
+    val initializationOptions: JsonObject? = null,
+    val settings: JsonObject = JsonObject(emptyMap())
 )
 
 /** `contributes.workspaceTools` 声明的工作区工具项，包含入口元数据与页面定义文件引用。 */
@@ -444,6 +472,8 @@ data class PluginManifest(
     val skills: List<PluginContributionRef>,
     val agents: List<PluginContributionRef>,
     val languages: List<PluginLanguageRef> = emptyList(),
+    val completions: List<PluginCompletionRef> = emptyList(),
+    val languageServers: List<PluginLanguageServerRef> = emptyList(),
     val workspaceTools: List<PluginWorkspaceToolRef> = emptyList(),
     val uiEntries: List<PluginUiEntryRef> = emptyList(),
     val runtime: PluginRuntimeRef? = null,
@@ -465,7 +495,7 @@ data class PluginManifest(
 ) {
     /** 清单声明的贡献总数。 */
     val contributionCount: Int
-        get() = skills.size + agents.size + languages.size + workspaceTools.size + uiEntries.size +
+        get() = skills.size + agents.size + languages.size + completions.size + languageServers.size + workspaceTools.size + uiEntries.size +
             tools.size + hooks.size + mcp.size + providers.size + executionBackends.size +
             workflows.size + sessions.size + themes.size +
             (if (shizuku != null) 1 else 0) +

@@ -29,7 +29,7 @@ if (keystorePropertiesFile.exists()) {
 val gitDescribeOutput = providers.exec {
     workingDir = rootProject.projectDir
     // dev 还保留着旧线上的 v1.14.0-rc5 tag，git describe 按拓扑距离会误选它；
-    // 排除 rc5 后使用 Dev Build workflow fetch 的上游 rc6 tag 作为版本基线。
+    // 排除 rc5 后由 Dev Build workflow 抓取上游 rc8 tag，确保开发包版本基线同步到当前 RC。
     commandLine("git", "describe", "--tags", "--always", "--dirty", "--match", "v*", "--exclude", "v1.14.0-rc5")
     isIgnoreExitValue = true
 }.standardOutput.asText
@@ -227,6 +227,12 @@ android {
     }
 
 
+
+    // ty 1.2.0 ARM64 LSP 资产是已 gzip 的 tar 包（.tya 仅为避免 AGP 把 .tar.gz 当归档改名/解包）。
+    // 以 stored 方式打进 APK；默认再压一遍既无收益，也让安装时多一次无谓解压。
+    androidResources {
+        noCompress += "tya"
+    }
 
     packaging {
         jniLibs {
