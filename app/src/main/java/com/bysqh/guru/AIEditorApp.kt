@@ -21,6 +21,7 @@ import com.bysqh.guru.feature.agent.presentation.component.trimLatexBitmapMemory
 import com.bysqh.guru.feature.plugin.presentation.PluginWebViewCache
 import com.bysqh.guru.feature.plugin.presentation.PluginWebViewFactory
 import com.bysqh.guru.feature.settings.presentation.component.trimSponsorImageMemoryCache
+import com.bysqh.guru.feature.editor.domain.lsp.LspCoordinator
 import net.schmizz.sshj.common.SecurityUtils
 import com.bysqh.guru.feature.agent.domain.container.BuiltinDocsSync
 import com.bysqh.guru.feature.agent.domain.container.ContainerInstaller
@@ -307,6 +308,10 @@ class AIEditorApp : Application(), Configuration.Provider {
     /** 插件管理器：用于监听插件启停、安装与卸载变化并同步执行后端。 */
     @Inject
     lateinit var pluginManager: PluginManager
+
+    /** 本地 LSP 会话编排：低内存时才解析；正常会话生命周期由编辑器持有。 */
+    @Inject
+    lateinit var lspCoordinator: dagger.Lazy<LspCoordinator>
 
     /** 远程 SSH 连接管理器：远程模式下启动即用配置建立连接。 */
     @Inject
@@ -632,6 +637,7 @@ class AIEditorApp : Application(), Configuration.Provider {
         trimLatexBitmapMemoryCache(clearAll = lowMemoryPressure)
         trimSponsorImageMemoryCache(clearAll = lowMemoryPressure)
         if (lowMemoryPressure) {
+            lspCoordinator.get().onLowMemory()
             FileLogger.i(TAG, "onTrimMemory level=$level, mem=${collectMemorySummary(this)}")
         }
     }
@@ -644,6 +650,7 @@ class AIEditorApp : Application(), Configuration.Provider {
         ThumbnailCache.trim(clearAll = true)
         trimLatexBitmapMemoryCache(clearAll = true)
         trimSponsorImageMemoryCache(clearAll = true)
+        lspCoordinator.get().onLowMemory()
         FileLogger.i(TAG, "onLowMemory, mem=${collectMemorySummary(this)}")
     }
 
