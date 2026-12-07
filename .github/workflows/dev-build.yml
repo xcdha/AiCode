@@ -37,6 +37,21 @@ jobs:
             refs/tags/v1.14.0-rc8:refs/tags/v1.14.0-rc8
           git show-ref --verify refs/tags/v1.14.0-rc8
 
+      - name: Resolve APK version name
+        shell: bash
+        run: |
+          set -euo pipefail
+          raw="$(git describe --tags --always --dirty --match 'v*' --exclude 'v1.14.0-rc5')"
+          if [[ "$raw" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9]+)?)-([0-9]+)-g([0-9a-f]+)(-dirty)?$ ]]; then
+            version="${BASH_REMATCH[1]}-dev.${BASH_REMATCH[3]}+${BASH_REMATCH[4]}${BASH_REMATCH[5]}"
+          elif [[ "$raw" == v* ]]; then
+            version="${raw#v}"
+          else
+            version="1.14.0-rc8-dev+${raw}"
+          fi
+          echo "GURU_VERSION_NAME=$version" >> "$GITHUB_ENV"
+          echo "GURU_VERSION_NAME=$version"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:

@@ -28,13 +28,13 @@ if (keystorePropertiesFile.exists()) {
 // 直接 fork 会让缓存条目被丢弃（external process started）。
 val gitDescribeOutput = providers.exec {
     workingDir = rootProject.projectDir
-    // dev 还保留着旧线上的 v1.14.0-rc5 tag，git describe 按拓扑距离会误选它；
-    // 排除 rc5 后由 Dev Build workflow 抓取上游 rc8 tag，确保开发包版本基线同步到当前 RC。
+    // dev 仍保留旧线的 v1.14.0-rc5 tag；工作流计算出的版本名优先，避免配置缓存复用旧 tag 结果。
     commandLine("git", "describe", "--tags", "--always", "--dirty", "--match", "v*", "--exclude", "v1.14.0-rc5")
     isIgnoreExitValue = true
 }.standardOutput.asText
+val gitVersionNameOverride = providers.environmentVariable("GURU_VERSION_NAME").orNull?.trim()
 
-fun gitVersionName(): String = try {
+fun gitVersionName(): String = gitVersionNameOverride?.takeIf { it.isNotEmpty() } ?: try {
     val raw = gitDescribeOutput.get().trim()
     if (raw.startsWith("v")) {
         val version = raw.substring(1) // 去掉开头的 'v'
