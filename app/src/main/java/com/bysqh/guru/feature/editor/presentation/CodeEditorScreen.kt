@@ -1,15 +1,15 @@
 package com.bysqh.guru.feature.editor.presentation
 
+import android.content.Context
 import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -17,11 +17,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
@@ -34,7 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -52,7 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -76,13 +71,13 @@ import com.bysqh.guru.feature.plugin.domain.PluginUiEntry
 import com.bysqh.guru.feature.plugin.presentation.PluginEntryContext
 import com.bysqh.guru.feature.plugin.presentation.PluginTextEdit
 import com.bysqh.guru.feature.editor.domain.ResolvedEditorTheme
+import com.bysqh.guru.core.ui.rememberImeBottomInset
 import com.bysqh.guru.feature.editor.domain.lsp.LspDiagnostic
 import com.bysqh.guru.feature.editor.domain.lsp.LspNavigationTarget
 import com.bysqh.guru.feature.editor.domain.lsp.LspPosition
 import com.bysqh.guru.feature.editor.domain.lsp.LspStatus
+import com.bysqh.guru.feature.editor.presentation.component.EditorShortcutBar
 import compose.icons.FeatherIcons
-import compose.icons.feathericons.ChevronLeft
-import compose.icons.feathericons.ChevronRight
 import compose.icons.feathericons.Menu
 import compose.icons.feathericons.MoreVertical
 import compose.icons.feathericons.Save
@@ -159,6 +154,7 @@ fun CodeEditorScreen(
     var editorBackground by remember { mutableStateOf<Color?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val imeBottomInset = rememberImeBottomInset()
 
     val completionBridge = remember(document?.identity?.id, viewModel) {
         document?.identity?.id?.let { documentId ->
@@ -412,6 +408,17 @@ fun CodeEditorScreen(
         onBack()
     }
 
+    LaunchedEffect(showSettings) {
+        if (!showSettings) return@LaunchedEffect
+        editorRef.value?.let { editor ->
+            editor.hideAutoCompleteWindow()
+            editor.hideEditorWindows()
+            editor.clearFocus()
+            (editor.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+                ?.hideSoftInputFromWindow(editor.windowToken, 0)
+        }
+    }
+
     BackHandler(enabled = backHandlerEnabled && showSettings) { showSettings = false }
     BackHandler(enabled = backHandlerEnabled && !showSettings && !previewMode) { handleBack() }
 
@@ -635,7 +642,20 @@ fun CodeEditorScreen(
             },
             bottomBar = {
                 if (document != null && !previewMode) {
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(bottom = imeBottomInset)
+                    ) {
+                        HorizontalDivider(thickness = 0.5.dp)
+                        EditorShortcutBar(
+                            config = settings.shortcutBarConfig,
+                            activeGroupId = settings.activeShortcutGroupId,
+                            onSelectGroup = viewModel::selectShortcutBarGroup,
+                            onAction = { action ->
+                                editorRef.value?.let { executeEditorShortcutAction(it, action) }
+                            }
+                        )
                         HorizontalDivider(thickness = 0.5.dp)
                         Row(
                             modifier = Modifier
@@ -672,13 +692,6 @@ fun CodeEditorScreen(
                                 modifier = Modifier.padding(start = Spacing.md)
                             )
                         }
-                        EditorSymbolBar(
-                            backgroundColor = editorBackground ?: MaterialTheme.colorScheme.background,
-                            onInsert = { editorRef.value?.commitText(it) },
-                            onIndent = { editorRef.value?.commitText("\t") },
-                            onMoveLeft = { editorRef.value?.let { moveCursorHorizontally(it, forward = false) } },
-                            onMoveRight = { editorRef.value?.let { moveCursorHorizontally(it, forward = true) } }
-                        )
                     }
                 }
             }
@@ -1082,72 +1095,6 @@ private suspend fun waitForEditorLayout(editor: CodeEditor) {
 }
 
 @Composable
-private fun EditorSymbolBar(
-    backgroundColor: Color,
-    onInsert: (String) -> Unit,
-    onIndent: () -> Unit,
-    onMoveLeft: () -> Unit,
-    onMoveRight: () -> Unit
-) {
-    Surface(
-        color = backgroundColor,
-        modifier = Modifier
-            .fillMaxWidth()
-            .imePadding()
-    ) {
-        Row(
-            modifier = Modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SymbolKey(onClick = onMoveLeft) {
-                Icon(
-                    FeatherIcons.ChevronLeft,
-                    contentDescription = stringResource(R.string.editor_cursor_left)
-                )
-            }
-            SymbolKey(onClick = onMoveRight) {
-                Icon(
-                    FeatherIcons.ChevronRight,
-                    contentDescription = stringResource(R.string.editor_cursor_right)
-                )
-            }
-            SymbolKey(onClick = onIndent) {
-                Text(
-                    text = stringResource(R.string.editor_indent),
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
-            EDITOR_SYMBOLS.forEach { symbol ->
-                SymbolKey(onClick = { onInsert(symbol) }) {
-                    Text(
-                        text = symbol,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SymbolKey(onClick: () -> Unit, content: @Composable () -> Unit) {
-    Box(
-        modifier = Modifier
-            .padding(horizontal = 2.dp)
-            .clip(RoundedCornerShape(Spacing.sm))
-            .clickable(onClick = onClick)
-            .defaultMinSize(minWidth = 40.dp, minHeight = 40.dp)
-            .padding(horizontal = Spacing.sm),
-        contentAlignment = Alignment.Center
-    ) {
-        content()
-    }
-}
-
-@Composable
 private fun CenterBox(modifier: Modifier, content: @Composable () -> Unit) {
     Box(modifier = modifier, contentAlignment = Alignment.Center) { content() }
 }
@@ -1211,33 +1158,8 @@ private fun nonPrintableFlags(showWhitespace: Boolean, showWrapArrow: Boolean): 
     return flags
 }
 
-private fun moveCursorHorizontally(editor: CodeEditor, forward: Boolean) {
-    val cursor = editor.cursor
-    val line = cursor.leftLine
-    val column = cursor.leftColumn
-    if (forward) {
-        val lineLength = editor.text.getColumnCount(line)
-        when {
-            column < lineLength -> editor.setSelection(line, column + 1)
-            line < editor.lineCount - 1 -> editor.setSelection(line + 1, 0)
-        }
-    } else {
-        when {
-            column > 0 -> editor.setSelection(line, column - 1)
-            line > 0 -> editor.setSelection(line - 1, editor.text.getColumnCount(line - 1))
-        }
-    }
-}
-
 /** 状态条显示的文本编码；编辑与保存按 UTF-8 处理。 */
 private const val FILE_ENCODING = "UTF-8"
-
-private val EDITOR_SYMBOLS = listOf(
-    "{", "}", "(", ")", "[", "]", "<", ">",
-    "=", "+", "-", "*", "/", "\\",
-    ";", ":", ",", ".", "_", "\"", "'", "`",
-    "|", "&", "!", "?", "@", "#", "$", "%"
-)
 
 /** 内容渐显时长：给后台语法分析留出窗口，同时不致于让用户觉得打开变慢。 */
 private const val HIGHLIGHT_REVEAL_MS = 200
