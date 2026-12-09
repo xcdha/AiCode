@@ -28,8 +28,8 @@ if (keystorePropertiesFile.exists()) {
 // 直接 fork 会让缓存条目被丢弃（external process started）。
 val gitDescribeOutput = providers.exec {
     workingDir = rootProject.projectDir
-    // dev 仍保留旧线的 v1.14.0-rc5 tag；工作流计算出的版本名优先，避免配置缓存复用旧 tag 结果。
-    commandLine("git", "describe", "--tags", "--always", "--dirty", "--match", "v*", "--exclude", "v1.14.0-rc5")
+    // 开发包以当前上游稳定版精确标签为版本基线；工作流显式注入 GURU_VERSION_NAME。
+    commandLine("git", "describe", "--tags", "--always", "--dirty", "--match", "v1.14.0")
     isIgnoreExitValue = true
 }.standardOutput.asText
 val gitVersionNameOverride = providers.environmentVariable("GURU_VERSION_NAME").orNull?.trim()
@@ -224,14 +224,6 @@ android {
         compose = true
         // UserService 走 AIDL 跨进程接口（app/src/main/aidl），显式开启以免依赖 AGP 默认值。
         aidl = true
-    }
-
-
-
-    // ty 1.2.0 ARM64 LSP 资产是已 gzip 的 tar 包（.tya 仅为避免 AGP 把 .tar.gz 当归档改名/解包）。
-    // 以 stored 方式打进 APK；默认再压一遍既无收益，也让安装时多一次无谓解压。
-    androidResources {
-        noCompress += "tya"
     }
 
     packaging {

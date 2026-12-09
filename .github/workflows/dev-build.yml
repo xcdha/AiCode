@@ -31,24 +31,24 @@ jobs:
           # versionCode = git rev-list --count HEAD + 1，浅克隆会算成 1，必须完整历史。
           fetch-depth: 0
 
-      - name: Fetch upstream RC8 version tag
+      - name: Fetch upstream v1.14.0 version tag
         run: |
           git fetch https://github.com/jieapi/AiCode.git \
-            refs/tags/v1.14.0-rc8:refs/tags/v1.14.0-rc8
-          git show-ref --verify refs/tags/v1.14.0-rc8
+            refs/tags/v1.14.0:refs/tags/v1.14.0
+          git show-ref --verify refs/tags/v1.14.0
 
       - name: Resolve APK version name
         shell: bash
         run: |
           set -euo pipefail
-          raw="$(git describe --tags --always --dirty --match 'v1.14.0-rc8')"
-          if [[ "$raw" =~ ^(v1[.]14[.]0-rc8)-([0-9]+)-g([0-9a-f]+)(-dirty)?$ ]]; then
+          raw="$(git describe --tags --always --dirty --match 'v1.14.0')"
+          if [[ "$raw" =~ ^(v1[.]14[.]0)-([0-9]+)-g([0-9a-f]+)(-dirty)?$ ]]; then
             base="${BASH_REMATCH[1]#v}"
             version="${base}-dev.${BASH_REMATCH[2]}+${BASH_REMATCH[3]}${BASH_REMATCH[4]}"
-          elif [[ "$raw" == v1.14.0-rc8 ]]; then
+          elif [[ "$raw" == v1.14.0 ]]; then
             version="${raw#v}"
           else
-            version="1.14.0-rc8-dev+${raw}"
+            version="1.14.0-dev+${raw}"
           fi
           echo "GURU_VERSION_NAME=$version" >> "$GITHUB_ENV"
           echo "GURU_VERSION_NAME=$version"

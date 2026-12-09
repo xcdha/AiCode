@@ -42,6 +42,10 @@ class MigrationTest {
     private val context: Context
         get() = ApplicationProvider.getApplicationContext()
 
+    /** Use the same 70→71 compatibility override as production; it replaces the raw SQL edge. */
+    private fun migrations() =
+        MigrationLoader.loadMigrations(context, arrayOf(AgentDatabase.MIGRATION_70_71))
+
     companion object {
         @JvmStatic
         @BeforeClass
@@ -57,7 +61,7 @@ class MigrationTest {
         helper.createDatabase(dbName, AgentDatabase.SCHEMA_VERSION).close()
 
         val db = Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
-            .addMigrations(*MigrationLoader.loadMigrations(context))
+            .addMigrations(*migrations())
             .build()
         // 打开即触发 Room 的 identity/schema 校验，entity 与迁移产物不符会抛异常
         db.openHelper.writableDatabase
@@ -87,7 +91,7 @@ class MigrationTest {
         }.close()
 
         val db = Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
-            .addMigrations(*MigrationLoader.loadMigrations(context))
+            .addMigrations(*migrations())
             .build()
         val columns = mutableSetOf<String>()
         db.openHelper.writableDatabase
@@ -106,11 +110,105 @@ class MigrationTest {
      * createDatabase(50) → 跑迁移数组 → 断言新列/新表存在。
      */
     @Test
+    fun migrate_guru_70_to_71_preserves_context_and_adds_estimated_tokens() {
+        helper.createDatabase(dbName, 70).use { db ->
+            db.execSQL(
+                "CREATE TABLE `migration_history` (version INTEGER PRIMARY KEY, script_name TEXT, executed_at INTEGER)"
+            )
+            db.execSQL(
+                "INSERT INTO `migration_history` (version, script_name, executed_at) VALUES (70, '70_add_session_context_start_at.sql', 0)"
+            )
+            db.execSQL(
+                "INSERT INTO `chat_sessions` " +
+                    "(`id`,`title`,`createdAt`,`updatedAt`,`workspacePath`,`mode`,`goalTurnCount`," +
+                    "`goalStartInputTokens`,`goalStartOutputTokens`,`reasoningEffort`,`fastMode`," +
+                    "`totalInputTokens`,`totalOutputTokens`,`lastInputTokens`,`isPinned`,`contextStartAt`) " +
+                    "VALUES ('session-guru','Guru 70',1,2,'/workspace','DEFAULT',0,0,0,'',0,0,0,0,0,1234)"
+            )
+            db.execSQL(
+                "INSERT INTO `llm_call_records` " +
+                    "(`kind`,`inputTokens`,`outputTokens`,`cachedInputTokens`,`cacheCreationTokens`," +
+                    "`status`,`retryCount`,`createdAt`) VALUES ('chat',10,20,0,0,'success',0,3)"
+            )
+        }
+        val db = Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
+            .addMigrations(*migrations())
+            .build()
+        val sqlite = db.openHelper.writableDatabase
+        sqlite.query("SELECT `contextStartAt` FROM `chat_sessions` WHERE `id`='session-guru'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(1234L, it.getLong(0))
+        }
+        sqlite.query("SELECT `tokensEstimated` FROM `llm_call_records`").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(0L, it.getLong(0))
+        }
+        assertEquals(71, sqlite.version)
+        sqlite.query("SELECT `script_name` FROM `migration_history` WHERE `version`=70").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("70_add_session_context_start_at.sql", it.getString(0))
+        }
+        sqlite.query("SELECT `script_name` FROM `migration_history` WHERE `version`=71").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("71_add_llm_call_tokens_estimated.sql", it.getString(0))
+        }
+        db.close()
+    }
+
+    @Test
+    fun migrate_upstream_70_to_71_preserves_estimated_tokens_and_adds_context() {
+        helper.createDatabase(dbName, 69).use { db ->
+            db.execSQL("ALTER TABLE `llm_call_records` ADD COLUMN `tokensEstimated` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL(
+                "CREATE TABLE `migration_history` (version INTEGER PRIMARY KEY, script_name TEXT, executed_at INTEGER)"
+            )
+            db.execSQL(
+                "INSERT INTO `migration_history` (version, script_name, executed_at) VALUES (70, '70_add_llm_call_tokens_estimated.sql', 0)"
+            )
+            db.execSQL(
+                "INSERT INTO `chat_sessions` " +
+                    "(`id`,`title`,`createdAt`,`updatedAt`,`workspacePath`,`mode`,`goalTurnCount`," +
+                    "`goalStartInputTokens`,`goalStartOutputTokens`,`reasoningEffort`,`fastMode`," +
+                    "`totalInputTokens`,`totalOutputTokens`,`lastInputTokens`,`isPinned`) " +
+                    "VALUES ('session-upstream','Upstream 70',1,2,'/workspace','DEFAULT',0,0,0,'',0,0,0,0,0)"
+            )
+            db.execSQL(
+                "INSERT INTO `llm_call_records` " +
+                    "(`kind`,`inputTokens`,`outputTokens`,`cachedInputTokens`,`cacheCreationTokens`," +
+                    "`status`,`retryCount`,`createdAt`,`tokensEstimated`) VALUES ('chat',10,20,0,0,'success',0,3,1)"
+            )
+            db.execSQL("PRAGMA user_version=70")
+        }
+        val db = Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
+            .addMigrations(*migrations())
+            .build()
+        val sqlite = db.openHelper.writableDatabase
+        sqlite.query("SELECT `contextStartAt` FROM `chat_sessions` WHERE `id`='session-upstream'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(0L, it.getLong(0))
+        }
+        sqlite.query("SELECT `tokensEstimated` FROM `llm_call_records`").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(1L, it.getLong(0))
+        }
+        sqlite.query("SELECT `script_name` FROM `migration_history` WHERE `version`=70").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("70_add_llm_call_tokens_estimated.sql", it.getString(0))
+        }
+        sqlite.query("SELECT `script_name` FROM `migration_history` WHERE `version`=71").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("71_add_llm_call_tokens_estimated.sql", it.getString(0))
+        }
+        assertEquals(71, sqlite.version)
+        db.close()
+    }
+
+    @Test
     fun migrate_66_to_67_addsFastModeDefaultingOff() {
         helper.createDatabase(dbName, 66).close()
 
         val db = Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
-            .addMigrations(*MigrationLoader.loadMigrations(context))
+            .addMigrations(*migrations())
             .build()
         var fastModeDefault: String? = null
         db.openHelper.writableDatabase
@@ -130,7 +228,7 @@ class MigrationTest {
         helper.createDatabase(dbName, 58).close()
 
         val db = Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
-            .addMigrations(*MigrationLoader.loadMigrations(context))
+            .addMigrations(*migrations())
             .build()
         val tables = mutableSetOf<String>()
         db.openHelper.writableDatabase

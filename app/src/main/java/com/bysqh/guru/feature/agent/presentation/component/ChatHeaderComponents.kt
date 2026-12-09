@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,18 +78,19 @@ internal fun ChatHeader(
     outputTokens: Int,
     onOpenDrawer: () -> Unit,
     onNewChat: () -> Unit,
+    onNavigateToEditor: () -> Unit = {},
     onNavigateToTerminal: () -> Unit,
     onNavigateToGit: () -> Unit,
-    onNavigateToEditor: () -> Unit,
     onEnterTouchLock: () -> Unit = {},
     currentMode: AgentMode,
     onToggleMode: (AgentMode) -> Unit,
     connectionState: com.bysqh.guru.feature.agent.domain.container.ConnectionState? = null,
+    onReconnect: (() -> Unit)? = null,
     showMenuButton: Boolean = true,
+    editorAvailable: Boolean = false,
+    editorActive: Boolean = false,
     terminalActive: Boolean = false,
     gitActive: Boolean = false,
-    editorActive: Boolean = false,
-    editorAvailable: Boolean = false,
     pluginEntries: List<PluginUiEntry> = emptyList(),
     pluginLanguageTag: String = "zh-CN",
     onPluginEntry: (PluginUiEntry) -> Unit = {}
@@ -159,13 +162,13 @@ internal fun ChatHeader(
                     )
                 }
                 WorkbenchMenuButton(
+                    editorAvailable = editorAvailable,
+                    editorActive = editorActive,
+                    onNavigateToEditor = onNavigateToEditor,
                     terminalActive = terminalActive,
                     gitActive = gitActive,
-                    editorActive = editorActive,
-                    editorAvailable = editorAvailable,
                     onNavigateToTerminal = onNavigateToTerminal,
                     onNavigateToGit = onNavigateToGit,
-                    onNavigateToEditor = onNavigateToEditor,
                     onEnterTouchLock = onEnterTouchLock,
                     pluginEntries = pluginEntries,
                     pluginLanguageTag = pluginLanguageTag,
@@ -181,7 +184,7 @@ internal fun ChatHeader(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    ConnectionIndicator(state = connectionState)
+                    ConnectionIndicator(state = connectionState, onReconnect = onReconnect)
                     TokenStats(
                         inputTokens = inputTokens,
                         outputTokens = outputTokens
@@ -195,13 +198,13 @@ internal fun ChatHeader(
 /** 顶栏工作台菜单：编辑器 / 终端 / Git 与插件槽位共用同一个溢出入口，避免顶栏继续挤图标。 */
 @Composable
 private fun WorkbenchMenuButton(
+    editorAvailable: Boolean,
+    editorActive: Boolean,
+    onNavigateToEditor: () -> Unit,
     terminalActive: Boolean,
     gitActive: Boolean,
-    editorActive: Boolean,
-    editorAvailable: Boolean,
     onNavigateToTerminal: () -> Unit,
     onNavigateToGit: () -> Unit,
-    onNavigateToEditor: () -> Unit,
     onEnterTouchLock: () -> Unit,
     pluginEntries: List<PluginUiEntry>,
     pluginLanguageTag: String,
@@ -214,12 +217,12 @@ private fun WorkbenchMenuButton(
                 key = "chat.overflow",
                 imageVector = FeatherIcons.MoreVertical,
                 contentDescription = stringResource(R.string.common_more),
-                tint = if (terminalActive || gitActive || editorActive) {
+                tint = if (editorActive || terminalActive || gitActive) {
                     MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                role = if (terminalActive || gitActive || editorActive) {
+                role = if (editorActive || terminalActive || gitActive) {
                     ThemeIconRole.SELECTED
                 } else {
                     ThemeIconRole.NORMAL
@@ -227,17 +230,18 @@ private fun WorkbenchMenuButton(
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            WorkbenchMenuItem(
-                iconKey = "navigation.editor",
-                icon = FeatherIcons.Code,
-                label = stringResource(R.string.editor_title),
-                active = editorActive,
-                enabled = editorAvailable,
-                onClick = {
-                    expanded = false
-                    onNavigateToEditor()
-                }
-            )
+            if (editorAvailable) {
+                WorkbenchMenuItem(
+                    iconKey = "navigation.editor",
+                    icon = FeatherIcons.Code,
+                    label = stringResource(R.string.editor_title),
+                    active = editorActive,
+                    onClick = {
+                        expanded = false
+                        onNavigateToEditor()
+                    }
+                )
+            }
             WorkbenchMenuItem(
                 iconKey = "navigation.terminal",
                 icon = FeatherIcons.Terminal,
@@ -332,7 +336,8 @@ private fun WorkbenchMenuItem(
 
 @Composable
 private fun ConnectionIndicator(
-    state: com.bysqh.guru.feature.agent.domain.container.ConnectionState
+    state: com.bysqh.guru.feature.agent.domain.container.ConnectionState,
+    onReconnect: (() -> Unit)?
 ) {
     val (dotColor, text) = when (state) {
         com.bysqh.guru.feature.agent.domain.container.ConnectionState.CONNECTED ->
@@ -361,6 +366,19 @@ private fun ConnectionIndicator(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        if (state == com.bysqh.guru.feature.agent.domain.container.ConnectionState.FAILED && onReconnect != null) {
+            TextButton(
+                onClick = onReconnect,
+                modifier = Modifier.height(24.dp),
+                contentPadding = PaddingValues(horizontal = Spacing.xs)
+            ) {
+                Text(
+                    text = stringResource(R.string.chat_ssh_reconnect),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
     }
 }
 

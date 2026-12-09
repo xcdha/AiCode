@@ -86,6 +86,7 @@ import compose.icons.feathericons.ChevronRight
 import compose.icons.feathericons.Menu
 import compose.icons.feathericons.MoreVertical
 import compose.icons.feathericons.Save
+import compose.icons.feathericons.X
 import io.github.rosemoe.sora.event.ContentChangeEvent
 import io.github.rosemoe.sora.event.ScrollEvent
 import io.github.rosemoe.sora.event.SelectionChangeEvent
@@ -117,6 +118,7 @@ fun CodeEditorScreen(
     onBack: () -> Unit,
     onOpenDrawer: () -> Unit,
     editSessions: EditorEditSessionRegistry,
+    embedded: Boolean = false,
     pluginEntries: List<PluginUiEntry> = emptyList(),
     pluginLanguageTag: String = "zh-CN",
     onPluginEntry: (PluginUiEntry, PluginEntryContext) -> Unit = { _, _ -> },
@@ -143,6 +145,10 @@ fun CodeEditorScreen(
     var showLspMenu by remember { mutableStateOf(false) }
     var showProblems by remember { mutableStateOf(false) }
     var showServerChooser by remember { mutableStateOf(false) }
+    var showInstallServer by remember { mutableStateOf(false) }
+    LaunchedEffect(lspState?.status) {
+        if (lspState?.status != LspStatus.MISSING_COMMAND) showInstallServer = false
+    }
     var hoverText by remember { mutableStateOf<String?>(null) }
     var definitionTargets by remember { mutableStateOf<List<LspNavigationTarget>>(emptyList()) }
     var showDefinitionChooser by remember { mutableStateOf(false) }
@@ -424,10 +430,12 @@ fun CodeEditorScreen(
                             titleContentColor = MaterialTheme.colorScheme.onBackground
                         ),
                         navigationIcon = {
-                            IconButton(onClick = onOpenDrawer) {
+                            IconButton(onClick = if (embedded) onBack else onOpenDrawer) {
                                 Icon(
-                                    FeatherIcons.Menu,
-                                    contentDescription = stringResource(R.string.drawer_tab_files)
+                                    if (embedded) FeatherIcons.X else FeatherIcons.Menu,
+                                    contentDescription = stringResource(
+                                        if (embedded) R.string.common_close else R.string.drawer_tab_files
+                                    )
                                 )
                             }
                         },
@@ -642,6 +650,7 @@ fun CodeEditorScreen(
                                     ?.coerceAtMost(MAX_LSP_DIAGNOSTICS) ?: 0,
                                 onChooseServer = { showServerChooser = true },
                                 onRetry = { viewModel.retryLsp() },
+                                onInstall = { showInstallServer = true },
                                 onPrepareContainer = { viewModel.prepareLspContainer() },
                                 onProblemsClick = { showProblems = true },
                                 modifier = Modifier.weight(1f)
@@ -785,6 +794,16 @@ fun CodeEditorScreen(
                     showServerChooser = false
                     viewModel.chooseLspServer(server)
                 }
+            )
+        }
+
+        val installServer = lspState?.server
+        if (showInstallServer && installServer != null) {
+            LspInstallDialog(
+                server = installServer,
+                message = lspState?.installServerMessage,
+                onDismiss = { showInstallServer = false },
+                onConfirm = { viewModel.installLspServer() }
             )
         }
 
