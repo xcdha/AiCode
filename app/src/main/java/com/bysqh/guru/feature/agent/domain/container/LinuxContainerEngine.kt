@@ -158,16 +158,14 @@ class LinuxContainerEngine @Inject constructor(
             ProcessBuilder.Redirect.from(java.io.File("/dev/null"))
 
         /**
-         * LSP 专用命令目录在容器内的固定挂载点，仅内置 ty 模式使用。宿主侧只绑定经过校验的
-         * ty 目录，不与 `/root/.aicode`（skills/MCP/git 配置）混用，避免 LSP 进程看到用户凭据。
-         * 插件模式不挂该目录，只从固定 PATH / trusted 绝对路径执行容器内已有程序。
+         * 插件 LSP 允许的固定 PATH 目录（顺序与 buildLspEnv 的 PATH 一致）。
          */
-        const val LSP_GUEST_DIR = "/root/.aicode-lsp"
-
-        /** 插件 LSP 允许的固定 PATH 目录（顺序与 buildLspEnv 的 PATH 一致）。 */
         private val LSP_TRUSTED_PATH_DIRS = listOf(
             "/root/go/bin",
             "/root/.local/bin",
+            "/root/.cargo/bin",
+            "/usr/local/go/bin",
+            "/root/.guru/bin",
             "/usr/local/bin",
             "/usr/bin",
             "/bin",
@@ -353,6 +351,30 @@ class LinuxContainerEngine @Inject constructor(
         CommandResult(r.output, r.exitCode, r.truncated)
     }
 
+    /** 在明确指定的容器实例中执行，不读取随后可能变化的 currentProfile。 */
+    suspend fun runCommandSyncWithExitForProfile(
+        profile: ContainerProfile,
+        command: String,
+        projectPath: String? = null,
+        timeoutMs: Long = DEFAULT_TIMEOUT_MS
+    ): CommandResult = withContext(Dispatchers.IO) {
+        if (profile.mode != ExecutionMode.LOCAL_PROOT ||
+            profile.runtime != ContainerRuntime.PROOT ||
+            profile.rootfsSource is RootfsSource.RemoteSsh
+        ) {
+            return@withContext CommandResult("显式 profile 命令只支持本地 PRoot 容器", null)
+        }
+        notReadyHintFor(profile)?.let { return@withContext CommandResult(it, null) }
+        val r = execCaptured(
+            command,
+            projectPath,
+            timeoutMs,
+            requireInstalledProfile = true,
+            profile = profile
+        )
+        CommandResult(r.output, r.exitCode, r.truncated)
+    }
+
     /** 一次容器内执行的内部结果：限幅后的完整输出 + 退出码（超时/异常时为 null）。 */
     private data class ExecResult(val output: String, val exitCode: Int?, val truncated: Boolean = false)
 
@@ -394,12 +416,19 @@ class LinuxContainerEngine @Inject constructor(
         command: String,
         projectPath: String?,
         timeoutMs: Long,
-        unbounded: Boolean = false
+        unbounded: Boolean = false,
+        requireInstalledProfile: Boolean = false,
+        profile: ContainerProfile = currentProfile
     ): ExecResult = withContext(Dispatchers.IO) {
         try {
             val effectiveTimeout = timeoutMs.coerceIn(1L, MAX_TIMEOUT_MS)
             FileLogger.d(TAG, "执行命令(同步) cwd=$projectPath timeout=${effectiveTimeout}ms: ${sanitizeCommandForLog(command)}")
-            val process = startContainerProcess(command, projectPath)
+            val process = startContainerProcess(
+                command,
+                projectPath,
+                profile,
+                requireInstalledProfile
+            )
             val timedOut = AtomicBoolean(false)
             val cancellationHook = currentCoroutineContext()[Job]?.terminateCommandOnCancellation(process)
 
@@ -496,12 +525,19 @@ class LinuxContainerEngine @Inject constructor(
      * 启动进程。rootfs/proot 安装就绪则用 PRoot 进入容器；
      * 否则回退到 Android 原生 shell（rootfs 缺失时的兜底）。
      */
-    private fun startContainerProcess(command: String, projectPath: String?): Process {
-        val profile = currentProfile
+    private fun startContainerProcess(
+        command: String,
+        projectPath: String?,
+        profile: ContainerProfile = currentProfile,
+        requireInstalledProfile: Boolean = false
+    ): Process {
         val useProot = containerInstaller.isInstalledFor(profile)
+        if (!useProot && requireInstalledProfile) {
+            throw IllegalStateException("指定的本地 PRoot profile 在启动前变为未就绪")
+        }
 
         val processBuilder = if (useProot) {
-            buildProcessBuilder(buildProotInvocation(command, projectPath))
+            buildProcessBuilder(buildProotInvocation(command, projectPath, profile))
         } else {
             FileLogger.w(TAG, "PRoot 未安装，回退到原生 shell")
             buildNativeProcess(command, projectPath)
@@ -544,10 +580,11 @@ class LinuxContainerEngine @Inject constructor(
      * 容器默认命令 shell：优先用 profile 指定的 [ContainerProfile.shellPath]；未指定时
      * 按 provision 状态选 `/bin/bash`（脚本已安装 bash）或 `/bin/sh`。
      */
-    override fun defaultShell(): String {
-        val profile = currentProfile
+    override fun defaultShell(): String = defaultShell(currentProfile)
+
+    fun defaultShell(profile: ContainerProfile): String {
         profile.shellPath?.takeIf { it.isNotBlank() }?.let { return it }
-        return if (isProvisioned()) "/bin/bash" else "/bin/sh"
+        return if (isProvisionedFor(profile)) "/bin/bash" else "/bin/sh"
     }
 
     /**
@@ -747,21 +784,17 @@ class LinuxContainerEngine @Inject constructor(
      * LSP 专用 stdio 启动：只构造最小的 PRoot 调用，刻意不复用 [startStdioProcess] 的
      * profile.extraBindings / extraArgs / profile.env / 代理鉴权环境。
      *
-     * - [hostLspDir] 非 null：内置 ty 模式，绑定该目录到 [LSP_GUEST_DIR]，program 必须是其下可执行文件。
-     *   PRoot `-b` 不提供只读语义，写入面由宿主文件 0555 权限收敛。
-     * - [hostLspDir] 为 null：插件模式，用固定 PATH 执行容器内已安装程序（如 gopls）；不挂载 App 资产。
-     *
-     * 两种模式都固定工作区绑定 `/root/workspace`，不追加用户 profile 绑定，也不注入会话凭据。
-     * 调用方必须保证容器已就绪、工作区路径已做过上层语义校验。
+     * 用固定 PATH 执行容器内已安装程序（如 gopls），不挂载 App 资产；固定工作区绑定
+     * `/root/workspace`，不追加用户 profile 绑定，也不注入会话凭据。调用方必须保证容器
+     * 已就绪、工作区路径已做过上层语义校验。
      */
     fun startLspStdioProcess(
         program: String,
         programArgs: List<String>,
         projectPath: String,
-        profile: ContainerProfile,
-        hostLspDir: java.io.File? = null
+        profile: ContainerProfile
     ): Process {
-        val invocation = buildLspInvocation(program, programArgs, projectPath, profile, hostLspDir)
+        val invocation = buildLspInvocation(program, programArgs, projectPath, profile)
         val processBuilder = buildLspProcessBuilder(invocation)
         // stdout 是 LSP Content-Length 帧，stderr 由协议层单独消费，不能合并。
         processBuilder.redirectErrorStream(false)
@@ -772,16 +805,14 @@ class LinuxContainerEngine @Inject constructor(
     /**
      * 构造 LSP 专用 PRoot 调用。与通用容器调用隔离，安全边界由本方法自行保证：
      * - 只使用固定 ROOTFS + 固定绑定，不读取 profile.extraBindings/extraArgs；
-     * - 内置 ty 目录必须位于 App 私有目录且不得是符号链接；插件命令必须是 bare PATH 名或
-     *   trusted 绝对路径，禁止 cwd 相对执行；
-     * - 固定 PATH/HOME/TMPDIR/LANG；内置模式额外带 ty 约束；不注入代理、git、MCP 或会话凭据。
+     * - 插件命令必须是 bare PATH 名或 trusted 绝对路径，禁止 cwd 相对执行；
+     * - 固定 PATH/HOME/TMPDIR/LANG；不注入代理、git、MCP 或会话凭据。
      */
     private fun buildLspInvocation(
         program: String,
         programArgs: List<String>,
         projectPath: String,
-        profile: ContainerProfile,
-        hostLspDir: java.io.File?
+        profile: ContainerProfile
     ): ProotInvocation {
         if (profile.mode == ExecutionMode.REMOTE_SSH || profile.rootfsSource is RootfsSource.RemoteSsh) {
             throw IllegalArgumentException("LSP_REMOTE_UNSUPPORTED")
@@ -800,37 +831,10 @@ class LinuxContainerEngine @Inject constructor(
         val appFiles = context.filesDir.canonicalFile
         val workspace = validateLspWorkspace(projectPath, appFiles, rootfs)
 
-        var lspDir: java.io.File? = null
-        val resolvedProgram: String
-        if (hostLspDir != null) {
-            val resolved = safeRealDirectory(hostLspDir) ?: throw IllegalArgumentException("LSP_COMMAND_MISSING")
-            if (!resolved.path.startsWith(appFiles.path + java.io.File.separator)) {
-                throw IllegalArgumentException("LSP_COMMAND_MISSING")
-            }
-            val prefix = LSP_GUEST_DIR + "/"
-            if (!program.startsWith(prefix)) throw IllegalArgumentException("LSP_COMMAND_INVALID")
-            val commandName = program.removePrefix(prefix)
-            if (!isSafeSinglePathComponent(commandName)) throw IllegalArgumentException("LSP_COMMAND_INVALID")
-            val hostCommand = java.io.File(resolved, commandName).canonicalFile
-            if (!hostCommand.isFile || !hostCommand.canExecute() ||
-                !hostCommand.path.startsWith(resolved.path + java.io.File.separator)
-            ) {
-                throw IllegalArgumentException("LSP_COMMAND_MISSING")
-            }
-            val mountPoint = java.io.File(rootfs, LSP_GUEST_DIR.removePrefix("/"))
-            if (!isRealDirectory(mountPoint) ||
-                !mountPoint.canonicalPath.startsWith(rootfs.path + java.io.File.separator)
-            ) {
-                throw IllegalArgumentException("LSP_MOUNT_POINT_INVALID")
-            }
-            lspDir = resolved
-            resolvedProgram = program
-        } else {
-            // 先把 bare PATH 名解析成 rootfs 内已校验的绝对 guest 路径，避免 exec 时再次搜索 PATH。
-            resolvedProgram = validateGuestProgram(rootfs, program)
-            if (programArgs.any(::isUnsafeLspArg)) {
-                throw IllegalArgumentException("LSP_COMMAND_INVALID")
-            }
+        // 先把 bare PATH 名解析成 rootfs 内已校验的绝对 guest 路径，避免 exec 时再次搜索 PATH。
+        val resolvedProgram = validateGuestProgram(rootfs, program)
+        if (programArgs.any(::isUnsafeLspArg)) {
+            throw IllegalArgumentException("LSP_COMMAND_INVALID")
         }
         // 校验 /bin/sh 自身不会经符号链接落到工作区/已 bind 目录；执行仍保留 /bin/sh 以维持
         // BusyBox 等按 argv[0] 选择 applet 的语义。
@@ -851,21 +855,17 @@ class LinuxContainerEngine @Inject constructor(
             "-b", "${workspace.absolutePath}:/root/workspace",
             "-w", "/root/workspace"
         )
-        if (lspDir != null) {
-            argv.add("-b")
-            argv.add("${lspDir.absolutePath}:$LSP_GUEST_DIR")
-        }
         argv.add("--kill-on-exit")
         argv.add("/bin/sh")
         argv.add("-c")
         argv.add("exec \"\$0\" \"\$@\"")
         argv.add(resolvedProgram)
         argv.addAll(programArgs)
-        return ProotInvocation(argv, buildLspEnv(profile, includeTyEnv = lspDir != null))
+        return ProotInvocation(argv, buildLspEnv(profile))
     }
 
-    /** LSP 专用固定环境：只带 PRoot 运行必需项与 ty 约束，不继承 profile.env / 代理 / git 凭据。 */
-    private fun buildLspEnv(profile: ContainerProfile, includeTyEnv: Boolean): Map<String, String> {
+    /** LSP 专用固定环境：只带 PRoot 运行必需项，不继承 profile.env / 代理 / git 凭据。 */
+    private fun buildLspEnv(profile: ContainerProfile): Map<String, String> {
         val tmp = containerInstaller.prootTmpDirFor(profile).apply { mkdirs() }
         val base = mutableMapOf(
             "PROOT_TMP_DIR" to tmp.absolutePath,
@@ -873,16 +873,11 @@ class LinuxContainerEngine @Inject constructor(
             "PROOT_LOADER_32" to containerInstaller.prootLoader32.absolutePath,
             "LD_LIBRARY_PATH" to "/system/lib64:/system/lib",
             // 固定可信 PATH：显式排除 "."、工作区及 App 私有配置目录；包含常见用户安装目录。
-            "PATH" to "/root/go/bin:/root/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+            "PATH" to "/root/go/bin:/root/.local/bin:/root/.cargo/bin:/usr/local/go/bin:/root/.guru/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
             "HOME" to "/root",
             "TMPDIR" to "/tmp",
             "LANG" to "C.UTF-8"
         )
-        if (includeTyEnv) {
-            // ty 不启用 uv，也不并发扫描整个工作区。
-            base["TY_UV"] = "off"
-            base["TY_MAX_PARALLELISM"] = "2"
-        }
         return base
     }
 
@@ -961,7 +956,7 @@ class LinuxContainerEngine @Inject constructor(
         if (program.startsWith("-")) throw IllegalArgumentException("LSP_COMMAND_INVALID")
         val trustedPrefixes = listOf(
             "/usr/local/bin/", "/usr/bin/", "/bin/", "/usr/sbin/", "/sbin/",
-            "/root/go/bin/", "/root/.local/bin/"
+            "/root/go/bin/", "/root/.local/bin/", "/root/.cargo/bin/", "/usr/local/go/bin/", "/root/.guru/bin/"
         )
         val isBare = '/' !in program
         if (isBare) {
@@ -1018,7 +1013,7 @@ class LinuxContainerEngine @Inject constructor(
             return true
         }
         val protectedPrefixes = listOf(
-            "/dev/", "/proc/", "/sys/", "/system/", "/root/.aicode/",
+            "/dev/", "/proc/", "/sys/", "/system/", "/root/.aicode/", "/root/.guru/",
             "/tmp/", "/sdcard/", "/storage/"
         )
         return protectedPrefixes.any { normalized.startsWith(it) }
@@ -1096,6 +1091,7 @@ class LinuxContainerEngine @Inject constructor(
             "/sys/",
             "/system/",
             "/root/.aicode/",
+            "/root/.guru/",
             "/tmp/",
             "/sdcard/",
             "/storage/"
@@ -1116,16 +1112,6 @@ class LinuxContainerEngine @Inject constructor(
             java.nio.file.LinkOption.NOFOLLOW_LINKS
         ).isDirectory
     }.getOrDefault(false)
-
-    /** 真实目录（不跟随符号链接）；不存在/链接/文件均返回 null。 */
-    private fun safeRealDirectory(dir: java.io.File): java.io.File? = runCatching {
-        val absolute = dir.absoluteFile
-        if (!java.nio.file.Files.isDirectory(absolute.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-            null
-        } else {
-            absolute.canonicalFile
-        }
-    }.getOrNull()
 
     /**
      * 解析实际生效的本地容器运行时：
@@ -1194,13 +1180,16 @@ class LinuxContainerEngine @Inject constructor(
      * 构造进入容器执行 [command] 的完整调用（argv + env）。
      * 暴露给终端会话：Termux TerminalSession 需要把可执行文件与参数分开传入。
      */
-    fun buildProotInvocation(command: String, projectPath: String?): ProotInvocation {
-        val profile = currentProfile
+    fun buildProotInvocation(
+        command: String,
+        projectPath: String?,
+        profile: ContainerProfile = currentProfile
+    ): ProotInvocation {
         if (resolveEffectiveRuntime(profile) == ContainerRuntime.TAWCROOT) {
             val argv = buildBaseTawcrootArgv(projectPath, profile)
             val cwd = effectiveWorkingDir(projectPath, null)
             val fullCmd = if (cwd != null) "cd ${shellSingleQuote(cwd)} && $command" else command
-            argv.add(defaultShell())
+            argv.add(defaultShell(profile))
             argv.add("-c")
             argv.add(fullCmd)
             return ProotInvocation(
@@ -1210,8 +1199,8 @@ class LinuxContainerEngine @Inject constructor(
             )
         }
         val argv = buildBaseProotArgv(projectPath, profile)
-        // 用 [defaultShell]：bash 装好后 AI 命令与终端会话都走 bash；装机期间/失败回退 /bin/sh。
-        argv.add(defaultShell())
+        // 用目标 profile 的默认 shell，避免读取到之后已切换的 currentProfile。
+        argv.add(defaultShell(profile))
         argv.add("-c")
         argv.add(command)
         return ProotInvocation(argv, buildContainerEnv(profile) + profile.env)

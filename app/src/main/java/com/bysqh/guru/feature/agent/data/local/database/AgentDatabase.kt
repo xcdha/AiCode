@@ -60,6 +60,14 @@ abstract class AgentDatabase : RoomDatabase() {
                         "ALTER TABLE `llm_call_records` ADD COLUMN `tokensEstimated` INTEGER NOT NULL DEFAULT 0"
                     )
                 }
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS migration_history (" +
+                        "version INTEGER PRIMARY KEY, script_name TEXT, executed_at INTEGER)"
+                )
+                db.execSQL(
+                    "INSERT OR REPLACE INTO migration_history (version, script_name, executed_at) VALUES (?, ?, ?)",
+                    arrayOf<Any>(71, "71_add_llm_call_tokens_estimated.sql", System.currentTimeMillis())
+                )
             }
         }
 

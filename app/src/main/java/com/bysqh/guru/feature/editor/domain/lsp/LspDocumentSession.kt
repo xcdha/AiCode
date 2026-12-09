@@ -71,12 +71,15 @@ interface LspDocumentSession {
     ): List<LspNavigationTarget>
 
     /**
-     * null 表示回到自动内置 server；非 null 必须由 UI 已确认第三方授权，并带上用户确认时看到的
-     * 插件安装修订号。修订号不匹配（候选项在点击前被更新/替换）时拒绝，要求重新选择。
+     * 必须由 UI 已确认选择，并带上用户确认时看到的插件安装修订号。修订号不匹配
+     * （候选项在点击前被更新/替换）时拒绝，要求重新选择。
      */
-    fun choose(serverId: String?, expectedPluginRevision: String? = null)
+    fun choose(serverId: String, expectedPluginRevision: String? = null)
 
     fun retry()
+
+    /** 执行插件声明的安装命令；仅当当前状态提供安装入口时生效。 */
+    fun install()
 
     fun prepareContainer()
 
@@ -92,7 +95,13 @@ data class LspDocumentState(
     val candidates: List<LspServerSpec> = emptyList(),
     val capabilities: LspCapabilities? = null,
     val diagnostics: List<LspDiagnostic> = emptyList(),
-    val canPrepareContainer: Boolean = false
+    val canPrepareContainer: Boolean = false,
+    /** 当前 server 声明了安装命令，且缺少启动命令时可在状态条直接安装。 */
+    val canInstallServer: Boolean = false,
+    val installingServer: Boolean = false,
+    val installServerFailed: Boolean = false,
+    /** 最近一次安装失败的详情（退出码与截断输出）。 */
+    val installServerMessage: String? = null
 )
 
 enum class LspStatus {
@@ -377,9 +386,12 @@ internal class LspDocumentSessionImpl(
     @Volatile private var currentClient: LspClient? = null
     @Volatile private var currentKey: LspProcessKey? = null
     @Volatile private var selected: LspServerSpec? = null
-    @Volatile private var selectionExternal: Boolean = false
     @Volatile private var cachedCandidates: List<LspServerSpec> = emptyList()
     @Volatile private var activeProfile: ContainerProfile? = null
+    @Volatile private var installingServer = false
+    @Volatile private var installServerFailed = false
+    @Volatile private var installServerMessage: String? = null
+    private val installGuard = AtomicBoolean(false)
     @Volatile private var pauseReason: LspPauseReason? = null
     @Volatile private var pluginServers: List<LspServerSpec> = emptyList()
     @Volatile private var clientJobs: List<Job> = emptyList()
@@ -557,7 +569,7 @@ internal class LspDocumentSessionImpl(
         }.distinct()
     }
 
-    override fun choose(serverId: String?, expectedPluginRevision: String?) {
+    override fun choose(serverId: String, expectedPluginRevision: String?) {
         if (closed) return
         scope.launch {
             lifecycle.withLock {
@@ -566,14 +578,6 @@ internal class LspDocumentSessionImpl(
                 if (!context.isLocalProotBackend() || !context.bindingAvailable() || !context.workspaceCurrent()) {
                     stopClientLocked(immediate = true)
                     emitUnavailable()
-                    return@withLock
-                }
-                if (serverId == null) {
-                    clearChoices(doc)
-                    selected = null
-                    selectionExternal = false
-                    stopClientLocked(immediate = true)
-                    evaluateLocked()
                     return@withLock
                 }
                 if (expectedPluginRevision == null) {
@@ -597,12 +601,11 @@ internal class LspDocumentSessionImpl(
                     context.choices.saveChoice(workspace.ref, spec.languageId, spec)
                 }.isSuccess
                 if (!saved) {
-                    FileLogger.w(TAG, "第三方 LSP server 选择持久化失败: ${spec.id}")
+                    FileLogger.w(TAG, "插件 LSP server 选择持久化失败: ${spec.id}")
                     evaluateLocked()
                     return@withLock
                 }
                 selected = spec
-                selectionExternal = true
                 stopClientLocked(immediate = true)
                 evaluateLocked()
             }
@@ -616,6 +619,60 @@ internal class LspDocumentSessionImpl(
                 if (closed) return@withLock
                 pauseReason = null
                 evaluateLocked()
+            }
+        }
+    }
+
+    override fun install() {
+        if (closed) return
+        val current = _state.value
+        if (current.status != LspStatus.MISSING_COMMAND || !current.canInstallServer) return
+        val profile = activeProfile ?: return
+        val spec = selected ?: return
+        val doc = document ?: return
+        if (spec.install.isNullOrEmpty()) return
+        if (!selectionStillValidLocked(spec, doc)) return
+        if (!installGuard.compareAndSet(false, true)) return
+        installingServer = true
+        installServerFailed = false
+        installServerMessage = null
+        emit(
+            LspStatus.MISSING_COMMAND,
+            server = spec,
+            candidates = cachedCandidates,
+            capabilities = null,
+            diagnostics = emptyList(),
+            canPrepare = false,
+            canInstall = true
+        )
+        scope.launch {
+            val result = try {
+                context.runtime.installServer(profile, spec)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                FileLogger.w(TAG, "安装 LSP server 异常: ${spec.id} (${e.javaClass.simpleName})")
+                null
+            }
+            installGuard.set(false)
+            lifecycle.withLock {
+                installingServer = false
+                if (closed) return@withLock
+                if (result?.success == true) {
+                    evaluateLocked()
+                } else {
+                    installServerFailed = true
+                    installServerMessage = result?.message
+                    emit(
+                        LspStatus.MISSING_COMMAND,
+                        server = spec,
+                        candidates = cachedCandidates,
+                        capabilities = null,
+                        diagnostics = emptyList(),
+                        canPrepare = false,
+                        canInstall = true
+                    )
+                }
             }
         }
     }
@@ -660,11 +717,11 @@ internal class LspDocumentSessionImpl(
                     canPrepare = true
                 )
                 try {
-                    context.runtime.prepareBuiltinContainer(profile)
+                    context.runtime.prepareContainer(profile)
                     if (clearMemoryPause && pauseReason == LspPauseReason.MEMORY) pauseReason = null
                 } catch (t: Throwable) {
                     if (t is CancellationException) throw t
-                    FileLogger.w(TAG, "准备内置 LSP 容器失败: ${(t as? LspRuntimeException)?.reason ?: t.javaClass.simpleName}")
+                    FileLogger.w(TAG, "准备 LSP 容器失败: ${(t as? LspRuntimeException)?.reason ?: t.javaClass.simpleName}")
                     val failure = (t as? LspRuntimeException)?.reason?.let(::statusForRuntimeFailure)
                         ?: LspStatus.FAILED
                     emit(
@@ -885,18 +942,18 @@ internal class LspDocumentSessionImpl(
 
     private suspend fun evaluateLocked() {
         if (closed) return
+        installServerFailed = false
+        installServerMessage = null
         val doc = document
         if (doc == null) {
             stopClientLocked(immediate = true)
             selected = null
-            selectionExternal = false
             emitUnavailable()
             return
         }
         if (!LspWorkspaceUris.validateLocalDocument(doc)) {
             stopClientLocked(immediate = true)
             selected = null
-            selectionExternal = false
             emitUnavailable()
             return
         }
@@ -906,7 +963,6 @@ internal class LspDocumentSessionImpl(
             pauseReason = null
             stopClientLocked(immediate = true)
             selected = null
-            selectionExternal = false
             emitUnavailable()
             return
         }
@@ -947,8 +1003,6 @@ internal class LspDocumentSessionImpl(
         }
         activeProfile = profile
 
-        val builtin = runCatching { context.runtime.builtinServer() }.getOrNull()
-            ?.takeIf { it.matches(doc.relativePath) }
         val pluginCandidates = runCatching { context.plugins.servers.first() }.getOrDefault(pluginServers)
             .filter { candidate ->
                 candidate.matches(doc.relativePath) &&
@@ -960,7 +1014,7 @@ internal class LspDocumentSessionImpl(
 
         if (LspWorkspaceUris.isTooLarge(readSnapshot().text)) {
             stopClientLocked(immediate = true)
-            if (builtin == null && pluginCandidates.isEmpty()) {
+            if (pluginCandidates.isEmpty()) {
                 emitUnavailable()
             } else {
                 emit(
@@ -974,22 +1028,23 @@ internal class LspDocumentSessionImpl(
             return
         }
 
-        val languageIds = (pluginCandidates.map { it.languageId } + listOfNotNull(builtin?.languageId))
-            .distinct()
-        val storedChoices = languageIds.mapNotNull { languageId ->
+        if (pluginCandidates.isEmpty()) {
+            selected = null
+            stopClientLocked(immediate = true)
+            emitUnavailable()
+            return
+        }
+
+        val storedChoices = pluginCandidates.map { it.languageId }.distinct().mapNotNull { languageId ->
             runCatching { context.choices.choiceFor(boundWorkspace.ref, languageId) }.getOrNull()
         }
         val validChoice = storedChoices
             .firstOrNull { choice -> pluginCandidates.any { choice.matches(it) } }
             ?.let { choice -> pluginCandidates.first { choice.matches(it) } }
 
-        if (validChoice != null) {
-            selected = validChoice
-            selectionExternal = true
-        } else if (storedChoices.isNotEmpty() && pluginCandidates.isNotEmpty()) {
-            // 有旧第三方选择但插件已升级/卸载：绝不自动沿用新修订，交给用户重新确认。
+        if (validChoice == null) {
+            // 首次使用、插件升级/卸载或尚未确认：不自动沿用任何候选，交给用户重新确认。
             selected = null
-            selectionExternal = true
             stopClientLocked(immediate = true)
             emit(
                 LspStatus.CHOOSE_SERVER,
@@ -999,30 +1054,9 @@ internal class LspDocumentSessionImpl(
                 diagnostics = emptyList(),
                 canPrepare = canPrepare(profile)
             )
-            return
-        } else if (builtin != null) {
-            selected = builtin
-            selectionExternal = false
-        } else if (pluginCandidates.isNotEmpty()) {
-            selected = null
-            selectionExternal = false
-            stopClientLocked(immediate = true)
-            emit(
-                LspStatus.CHOOSE_SERVER,
-                server = null,
-                candidates = pluginCandidates,
-                capabilities = null,
-                diagnostics = emptyList(),
-                canPrepare = canPrepare(profile)
-            )
-            return
-        } else {
-            selected = null
-            selectionExternal = false
-            stopClientLocked(immediate = true)
-            emitUnavailable()
             return
         }
+        selected = validChoice
 
         val spec = requireNotNull(selected)
         if (!selectionStillValidLocked(spec, doc)) {
@@ -1050,7 +1084,8 @@ internal class LspDocumentSessionImpl(
                 candidates = pluginCandidates,
                 capabilities = null,
                 diagnostics = emptyList(),
-                canPrepare = canPrepare(profile)
+                canPrepare = canPrepare(profile),
+                canInstall = spec.install != null
             )
             return
         }
@@ -1168,7 +1203,8 @@ internal class LspDocumentSessionImpl(
                 candidates = pluginCandidates,
                 capabilities = null,
                 diagnostics = emptyList(),
-                canPrepare = !ready
+                canPrepare = !ready,
+                canInstall = failure == LspStatus.MISSING_COMMAND && spec.install != null
             )
             return
         }
@@ -1177,7 +1213,6 @@ internal class LspDocumentSessionImpl(
         if (closed || !context.bindingAvailable() || !context.workspaceCurrent()) {
             stopClientLocked(immediate = true)
             selected = null
-            selectionExternal = false
             emitUnavailable()
             return
         }
@@ -1251,7 +1286,6 @@ internal class LspDocumentSessionImpl(
             if (!context.bindingAvailable() || !context.workspaceCurrent()) {
                 stopClientLocked(immediate = true)
                 selected = null
-                selectionExternal = false
                 emitUnavailable()
                 return
             }
@@ -1287,7 +1321,6 @@ internal class LspDocumentSessionImpl(
             if (!context.bindingAvailable() || !context.workspaceCurrent()) {
                 stopClientLocked(immediate = true)
                 selected = null
-                selectionExternal = false
                 emitUnavailable()
                 return
             }
@@ -1649,28 +1682,7 @@ internal class LspDocumentSessionImpl(
 
     private fun selectionStillValidLocked(spec: LspServerSpec, doc: LspWorkspaceUris.LocalDocument): Boolean {
         if (!spec.matches(doc.relativePath)) return false
-        if (selectionExternal) {
-            return runCatching { context.plugins.isCurrent(spec) }.getOrDefault(false)
-        }
-        val builtin = runCatching { context.runtime.builtinServer() }.getOrNull() ?: return false
-        return builtin.id == spec.id &&
-            builtin.languageId == spec.languageId &&
-            builtin.pluginRevision == spec.pluginRevision &&
-            builtin.command == spec.command &&
-            builtin.matches(doc.relativePath)
-    }
-
-    private suspend fun clearChoices(doc: LspWorkspaceUris.LocalDocument) {
-        val workspace = context.workspace ?: return
-        val builtinLanguage = runCatching { context.runtime.builtinServer() }
-            .getOrNull()
-            ?.takeIf { it.matches(doc.relativePath) }
-            ?.languageId
-        val languages = (pluginServers.map { it.languageId } +
-            listOfNotNull(selected?.languageId, builtinLanguage)).distinct()
-        languages.forEach { languageId ->
-            runCatching { context.choices.clearChoice(workspace.ref, languageId) }
-        }
+        return runCatching { context.plugins.isCurrent(spec) }.getOrDefault(false)
     }
 
     private fun canPrepare(profile: ContainerProfile): Boolean =
@@ -1734,15 +1746,25 @@ internal class LspDocumentSessionImpl(
         candidates: List<LspServerSpec> = cachedCandidates,
         capabilities: LspCapabilities? = null,
         diagnostics: List<LspDiagnostic> = emptyList(),
-        canPrepare: Boolean = false
+        canPrepare: Boolean = false,
+        canInstall: Boolean = false
     ) {
+        if (status != LspStatus.MISSING_COMMAND) {
+            installingServer = false
+            installServerFailed = false
+            installServerMessage = null
+        }
         _state.value = LspDocumentState(
             status = status,
             server = server,
             candidates = candidates,
             capabilities = capabilities,
             diagnostics = diagnostics,
-            canPrepareContainer = canPrepare
+            canPrepareContainer = canPrepare,
+            canInstallServer = canInstall,
+            installingServer = installingServer,
+            installServerFailed = installServerFailed,
+            installServerMessage = installServerMessage
         )
     }
 }

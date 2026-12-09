@@ -55,6 +55,40 @@ class ContainerRuntimeTest {
     }
 
     @Test
+    fun explicitProfileBuildProotInvocationDoesNotUseCurrentProfile() {
+        val activeRootfs = tempFolder.newFolder("active-rootfs")
+        val targetRootfs = tempFolder.newFolder("target-rootfs")
+        val guruDir = tempFolder.newFolder("guru")
+        val nativeDir = tempFolder.newFolder("native")
+        val prootBin = File(nativeDir, "libproot.so").apply { writeText("") }
+        val loader = File(nativeDir, "libproot-loader.so").apply { writeText("") }
+        val loader32 = File(nativeDir, "libproot-loader32.so").apply { writeText("") }
+        val context = mockk<Context>(relaxed = true)
+        val installer = mockk<ContainerInstaller>(relaxed = true)
+        val detector = mockk<ContainerOsDetector>(relaxed = true)
+        val settingsRepo = mockk<ContainerSettingsRepository>(relaxed = true)
+        val homeResolver = mockk<PathHomeResolver>(relaxed = true)
+        val activeProfile = ContainerProfile.BUILTIN_ALPINE
+        val targetProfile = activeProfile.copy(id = "local-target")
+
+        every { settingsRepo.activeProfileFlow } returns flowOf(activeProfile)
+        every { installer.rootfsDirFor(activeProfile) } returns activeRootfs
+        every { installer.rootfsDirFor(targetProfile) } returns targetRootfs
+        every { installer.prootTmpDirFor(any()) } answers { File(installer.rootfsDirFor(firstArg()), "tmp") }
+        every { installer.guruDir } returns guruDir
+        every { installer.prootBin } returns prootBin
+        every { installer.prootLoader } returns loader
+        every { installer.prootLoader32 } returns loader32
+        every { installer.tawcrootBin } returns File(nativeDir, "libtawcroot.so")
+
+        val engine = LinuxContainerEngine(context, installer, detector, settingsRepo, homeResolver)
+        val invocation = engine.buildProotInvocation("echo pinned", projectPath = null, profile = targetProfile)
+
+        assertTrue(invocation.argv.contains(targetRootfs.absolutePath))
+        assertFalse(invocation.argv.contains(activeRootfs.absolutePath))
+    }
+
+    @Test
     fun resolveEffectiveRuntime_withoutTawcrootBinaryOrQ_fallsBackToProot() {
         val rootfs = tempFolder.newFolder("rootfs")
         val guruDir = tempFolder.newFolder("guru")

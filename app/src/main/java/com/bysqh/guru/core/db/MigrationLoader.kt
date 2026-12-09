@@ -42,7 +42,15 @@ class FileMigration(
 }
 
 object MigrationLoader {
-    fun loadMigrations(context: Context): Array<Migration> {
+    /**
+     * Loads file migrations while allowing a hand-written migration to replace the same version edge.
+     * The override wins over a SQL asset with identical start/end versions.
+     */
+    fun loadMigrations(
+        context: Context,
+        overrides: Array<Migration> = emptyArray()
+    ): Array<Migration> {
+        val overrideEdges = overrides.map { it.startVersion to it.endVersion }.toSet()
         val assetManager = context.assets
         val migrationsDir = "migrations"
         val files = runCatching { assetManager.list(migrationsDir) }.getOrNull() ?: emptyArray()
@@ -62,9 +70,12 @@ object MigrationLoader {
             
             val statements = SqlScriptSplitter.split(sqlContent)
             
-            migrations.add(FileMigration(version, fileName, statements))
+            val edge = (version - 1) to version
+            if (edge !in overrideEdges) {
+                migrations.add(FileMigration(version, fileName, statements))
+            }
         }
         
-        return migrations.toTypedArray()
+        return (migrations + overrides).toTypedArray()
     }
 }

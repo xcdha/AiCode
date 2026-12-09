@@ -51,6 +51,7 @@ data class ChatSessionEntity(
     val backendInstanceId: String? = null,
     val workspaceId: String? = null,
     /** 会话上下文起点（毫秒时间戳）：0 表示从头开始。 */
+    @ColumnInfo(defaultValue = "0")
     val contextStartAt: Long = 0L
 ) {
     @get:Ignore

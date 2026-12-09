@@ -43,6 +43,7 @@ import com.bysqh.guru.feature.editor.domain.lsp.LspStatus
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.AlertCircle
 import compose.icons.feathericons.CheckCircle
+import compose.icons.feathericons.Download
 import compose.icons.feathericons.PlayCircle
 import compose.icons.feathericons.RefreshCw
 import compose.icons.feathericons.Zap
@@ -58,6 +59,7 @@ internal fun LspStatusBar(
     diagnosticsCount: Int,
     onChooseServer: () -> Unit,
     onRetry: () -> Unit,
+    onInstall: () -> Unit,
     onPrepareContainer: () -> Unit,
     onProblemsClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -124,11 +126,54 @@ internal fun LspStatusBar(
                 onRetry = onRetry,
                 color = MaterialTheme.colorScheme.tertiary
             )
-            LspStatus.MISSING_COMMAND -> RetryStatus(
-                text = stringResource(R.string.editor_lsp_missing_command),
-                onRetry = onRetry,
-                color = MaterialTheme.colorScheme.error
-            )
+            LspStatus.MISSING_COMMAND -> when {
+                current.installingServer -> {
+                    CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp)
+                    Spacer(Modifier.width(Spacing.xs))
+                    StatusText(stringResource(R.string.editor_lsp_installing_server))
+                }
+                current.canInstallServer -> {
+                    val failed = current.installServerFailed
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(Spacing.xs))
+                            .clickable(onClick = onInstall)
+                            .padding(horizontal = 2.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            FeatherIcons.Download,
+                            contentDescription = null,
+                            tint = if (failed) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(Spacing.xs))
+                        StatusText(
+                            stringResource(
+                                if (failed) {
+                                    R.string.editor_lsp_install_failed_retry
+                                } else {
+                                    R.string.editor_lsp_install_server
+                                }
+                            ),
+                            color = if (failed) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                        )
+                    }
+                }
+                else -> RetryStatus(
+                    text = stringResource(R.string.editor_lsp_missing_command),
+                    onRetry = onRetry,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             LspStatus.TOO_LARGE -> StatusText(
                 stringResource(R.string.editor_lsp_too_large),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -381,14 +426,73 @@ internal fun LspDefinitionDialog(
 }
 
 /**
- * 第三方 server 选择。选中候选前必须看到“进程可读取工作区、会接收未保存全文”的说明；
- * `choose(null)` 由调用方回到自动内置/取消选择。
+ * 安装确认：执行前展示 server 与完整命令，用户确认后才在本地容器里运行。
+ */
+@Composable
+internal fun LspInstallDialog(
+    server: LspServerSpec,
+    message: String? = null,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val command = server.install.orEmpty().joinToString(" ")
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.editor_lsp_install_dialog_title)) },
+        text = {
+            Column {
+                Text(
+                    text = stringResource(R.string.editor_lsp_install_dialog_message, server.name),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = command,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = Spacing.sm)
+                )
+                message?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 5,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = Spacing.sm)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onDismiss()
+                    onConfirm()
+                }
+            ) { Text(stringResource(R.string.editor_lsp_install_confirm)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.editor_lsp_server_cancel)) }
+        }
+    )
+}
+
+/**
+ * 插件 server 选择。选中候选前必须看到“进程可读取工作区、会接收未保存全文”的说明。
  */
 @Composable
 internal fun LspServerChooserDialog(
     candidates: List<LspServerSpec>,
     onDismiss: () -> Unit,
-    onChoose: (LspServerSpec?) -> Unit
+    onChoose: (LspServerSpec) -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -448,20 +552,6 @@ internal fun LspServerChooserDialog(
                         )
                     }
                 }
-                Text(
-                    text = stringResource(R.string.editor_lsp_server_auto),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = Spacing.md)
-                        .clip(RoundedCornerShape(Spacing.xs))
-                        .clickable {
-                            onDismiss()
-                            onChoose(null)
-                        }
-                        .padding(vertical = Spacing.sm, horizontal = Spacing.xs)
-                )
             }
         },
         confirmButton = {

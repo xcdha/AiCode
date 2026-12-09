@@ -2,6 +2,11 @@ package com.bysqh.guru.feature.plugin.runtime
 
 import com.bysqh.guru.core.util.FileLogger
 import com.bysqh.guru.feature.agent.domain.container.ContainerInstaller
+import com.bysqh.guru.feature.editor.data.lsp.LspLocalRuntime
+import com.bysqh.guru.feature.editor.data.lsp.LspRuntimeException
+import com.bysqh.guru.feature.agent.domain.container.ContainerProfile
+import com.bysqh.guru.feature.agent.domain.container.ContainerRuntime
+import com.bysqh.guru.feature.agent.domain.container.RootfsSource
 import com.bysqh.guru.feature.agent.domain.container.LinuxContainerEngine
 import com.bysqh.guru.feature.plugin.data.PluginPackageReader
 import com.bysqh.guru.feature.plugin.domain.PluginRuntime
@@ -46,6 +51,7 @@ sealed interface PluginDependencyResult {
 class PluginDependencyPreparer @Inject constructor(
     private val installer: ContainerInstaller,
     private val engine: LinuxContainerEngine,
+    private val lspLocalRuntime: LspLocalRuntime,
     private val containerSettingsRepository: ContainerSettingsRepository,
     private val executionModeHolder: ExecutionModeHolder
 ) {
@@ -53,29 +59,41 @@ class PluginDependencyPreparer @Inject constructor(
     suspend fun prepare(runtime: PluginRuntime): PluginDependencyResult {
         val dependency = runtime.dependencies
             ?: return PluginDependencyResult.Ready("")
+        // Runtime plugin files are mounted from the Guru app-private root. In SSH mode select the
+        // default local profile, and pin all probes/install commands to that exact profile rather
+        // than the terminal provider, which follows the foreground SSH backend.
         val profile = containerSettingsRepository.resolveRuntimeProfile(
-            executionModeHolder.currentBackend().capabilities.isRemoteEnvironment
+            useDefault = executionModeHolder.currentBackend().capabilities.isRemoteEnvironment
         )
-        engine.notReadyHintFor(profile)?.let {
-            return PluginDependencyResult.MissingRuntime(it)
+        if (profile.runtime != ContainerRuntime.PROOT || profile.rootfsSource is RootfsSource.RemoteSsh) {
+            return PluginDependencyResult.MissingRuntime("插件依赖需在本地 PRoot 容器中安装")
         }
+        return try {
+            lspLocalRuntime.withContainerOperation {
+                engine.notReadyHintFor(profile)?.let {
+                    return@withContainerOperation PluginDependencyResult.MissingRuntime(it)
+                }
 
-        val missing = if (dependency.tool == "npm") checkCommands("node", "npm")
-        else checkCommands("python3")
-        if (missing.isNotEmpty()) {
-            return PluginDependencyResult.MissingRuntime(
-                "容器缺少 ${missing.joinToString("、")}，请到终端执行「环境安装」后重试。"
-            )
-        }
+                val missing = if (dependency.tool == "npm") checkCommands(profile, "node", "npm")
+                else checkCommands(profile, "python3")
+                if (missing.isNotEmpty()) {
+                    return@withContainerOperation PluginDependencyResult.MissingRuntime(
+                        "容器缺少 ${missing.joinToString("、")}，请到终端执行「环境安装」后重试。"
+                    )
+                }
 
-        return when (dependency.tool) {
-            "npm" -> prepareNpm(runtime)
-            "pip" -> preparePip(runtime, dependency.file)
-            else -> PluginDependencyResult.Failed("不支持的依赖工具: ${dependency.tool}")
+                when (dependency.tool) {
+                    "npm" -> prepareNpm(runtime, profile)
+                    "pip" -> preparePip(runtime, dependency.file, profile)
+                    else -> PluginDependencyResult.Failed("不支持的依赖工具: ${dependency.tool}")
+                }
+            }
+        } catch (e: LspRuntimeException) {
+            PluginDependencyResult.MissingRuntime("容器正在维护，请稍后重试。")
         }
     }
 
-    private suspend fun prepareNpm(runtime: PluginRuntime): PluginDependencyResult {
+    private suspend fun prepareNpm(runtime: PluginRuntime, profile: ContainerProfile): PluginDependencyResult {
         val dependencyFile = runtime.dependencies?.file
             ?: return PluginDependencyResult.Failed("缺少 npm 依赖清单")
         val tempDir = File(runtime.installDir.parentFile, ".deps-${UUID.randomUUID()}")
@@ -86,7 +104,7 @@ class PluginDependencyPreparer @Inject constructor(
             val tempPath = shellQuote(installer.containerPathFor(tempDir))
             val command = "cd $tempPath && npm install --no-save --package-lock=false --no-audit --no-fund"
             FileLogger.i(TAG, "[${runtime.pluginId}] 准备依赖: npm ${dependencyFile.name}")
-            val result = runCommand(command)
+            val result = runCommand(profile, command)
             if (result.exitCode != 0) {
                 FileLogger.w(TAG, "[${runtime.pluginId}] 依赖安装失败 exitCode=${result.exitCode}")
                 return PluginDependencyResult.Failed(tail(result.output))
@@ -103,12 +121,12 @@ class PluginDependencyPreparer @Inject constructor(
         }
     }
 
-    private suspend fun preparePip(runtime: PluginRuntime, dependencyFile: File): PluginDependencyResult {
+    private suspend fun preparePip(runtime: PluginRuntime, dependencyFile: File, profile: ContainerProfile): PluginDependencyResult {
         val dir = shellQuote(installer.containerPathFor(runtime.installDir))
         val file = shellQuote(installer.containerPathFor(dependencyFile))
         val command = "cd $dir && python3 -m venv .venv && .venv/bin/pip install --disable-pip-version-check -r $file"
         FileLogger.i(TAG, "[${runtime.pluginId}] 准备依赖: pip ${dependencyFile.name}")
-        val result = runCommand(command)
+        val result = runCommand(profile, command)
         if (result.exitCode != 0) {
             FileLogger.w(TAG, "[${runtime.pluginId}] 依赖安装失败 exitCode=${result.exitCode}")
             return PluginDependencyResult.Failed(tail(result.output))
@@ -127,10 +145,11 @@ class PluginDependencyPreparer @Inject constructor(
         return Json { prettyPrint = true }.encodeToString(JsonObject.serializer(), production)
     }
 
-    private suspend fun runCommand(command: String): CommandResult {
+    private suspend fun runCommand(profile: ContainerProfile, command: String): CommandResult {
         return try {
-            val result = engine.runCommandSyncWithExit(
-                command,
+            val result = engine.runCommandSyncWithExitForProfile(
+                profile = profile,
+                command = command,
                 projectPath = null,
                 timeoutMs = PREPARE_TIMEOUT_MS
             )
@@ -142,12 +161,13 @@ class PluginDependencyPreparer @Inject constructor(
 
     private data class CommandResult(val exitCode: Int, val output: String)
 
-    private suspend fun checkCommands(vararg commands: String): List<String> {
+    private suspend fun checkCommands(profile: ContainerProfile, vararg commands: String): List<String> {
         val missing = mutableListOf<String>()
         commands.forEach { name ->
             val result = runCatching {
-                engine.runCommandSyncWithExit(
-                    "command -v ${shellQuote(name)}",
+                engine.runCommandSyncWithExitForProfile(
+                    profile = profile,
+                    command = "command -v ${shellQuote(name)}",
                     projectPath = null,
                     timeoutMs = CHECK_TIMEOUT_MS
                 )

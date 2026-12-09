@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -31,7 +32,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** 触发返回所需的最小位移占比（相对屏幕宽度）。 */
@@ -48,6 +48,7 @@ fun SwipeBackContainer(
     content: @Composable () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val latestOnBack = rememberUpdatedState(onBack)
     val scopeOffset = remember { Animatable(0f) }
     val density = LocalDensity.current
     val edgePx = with(density) { EDGE_ZONE_DP.dp.toPx() }
@@ -69,8 +70,10 @@ fun SwipeBackContainer(
                         // Initial 阶段：此刻子节点还没拿到事件，可以先判断起手位置。
                         val down = awaitPointerEvent(PointerEventPass.Initial)
                             .changes.firstOrNull { it.pressed } ?: continue
-                        val fromEdge = down.position.x <= edgePx ||
-                            down.position.x >= widthPx - edgePx
+                        val fromLeftEdge = down.position.x <= edgePx
+                        val fromRightEdge = down.position.x >= widthPx - edgePx
+                        val fromEdge = fromLeftEdge || fromRightEdge
+                        val direction = if (fromLeftEdge) 1f else -1f
                         if (!fromEdge) {
                             // 非边缘起手：彻底不干预，让子节点正常滚动。
                             awaitPointerEvent(PointerEventPass.Initial)
@@ -91,8 +94,7 @@ fun SwipeBackContainer(
                             }
                             if (!change.pressed) {
                                 // 抬手：按位移量决定是否触发返回。
-                                triggered = !predictive ||
-                                    abs(totalDrag) >= widthPx * SWIPE_THRESHOLD_RATIO
+                                triggered = totalDrag * direction >= widthPx * SWIPE_THRESHOLD_RATIO
                                 finished = true
                                 continue
                             }
@@ -105,8 +107,10 @@ fun SwipeBackContainer(
                                 totalDrag += delta
                                 if (predictive) {
                                     scope.launch {
+                                        val minOffset = if (direction > 0f) 0f else -widthPx
+                                        val maxOffset = if (direction > 0f) widthPx else 0f
                                         scopeOffset.snapTo(
-                                            (scopeOffset.value + delta).coerceIn(0f, widthPx)
+                                            (scopeOffset.value + delta).coerceIn(minOffset, maxOffset)
                                         )
                                     }
                                 }
@@ -114,14 +118,16 @@ fun SwipeBackContainer(
                         }
                         if (predictive) {
                             if (triggered) {
-                                scope.launch { scopeOffset.animateTo(widthPx, tween(160)) }
-                                onBack()
-                                scope.launch { scopeOffset.snapTo(0f) }
+                                scope.launch {
+                                    scopeOffset.animateTo(direction * widthPx, tween(160))
+                                    latestOnBack.value()
+                                    scopeOffset.snapTo(0f)
+                                }
                             } else {
                                 scope.launch { scopeOffset.animateTo(0f, tween(180)) }
                             }
                         } else if (triggered) {
-                            onBack()
+                            latestOnBack.value()
                         }
                     }
                 }
