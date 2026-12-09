@@ -14,8 +14,10 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -108,12 +110,25 @@ class LanguageServerInstallerTest {
         } returns CommandResult("", 0)
 
         val installer = installer(engine, settings = settings)
-        installer.start("demo:server", "demo", listOf("npm", "install", "-g", "x"), "X")
+        val operationGateUsed = java.util.concurrent.atomic.AtomicBoolean(false)
+        installer.start(
+            "demo:server",
+            "demo",
+            listOf("npm", "install", "-g", "x"),
+            "X",
+            containerOperation = { action ->
+                operationGateUsed.set(true)
+                action()
+            }
+        )
 
-        val state = withTimeout(5_000) {
-            installer.states.first { it["demo:server"]?.running == false }
+        val state = withContext(Dispatchers.Default) {
+            withTimeout(10_000) {
+                installer.states.first { it["demo:server"]?.running == false }
+            }
         }
         assertTrue(state.getValue("demo:server").ready == true)
+        assertTrue(operationGateUsed.get())
         coVerify(exactly = 1) {
             engine.runCommandSyncWithExitForProfile(profile, any(), null, any())
         }
