@@ -128,7 +128,7 @@ class MigrationTest {
                 assertEquals("f50801df32bd43a2019a19807ea34eb2", it.getString(0))
             }
             db.execSQL(
-                "INSERT INTO `chat_sessions` "
+                "INSERT INTO `chat_sessions` " +
                     "(`id`,`title`,`createdAt`,`updatedAt`,`workspacePath`,`mode`,`goalTurnCount`," +
                     "`goalStartInputTokens`,`goalStartOutputTokens`,`reasoningEffort`,`fastMode`," +
                     "`totalInputTokens`,`totalOutputTokens`,`lastInputTokens`,`isPinned`,`contextStartAt`) " +
