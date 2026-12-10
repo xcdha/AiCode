@@ -29,29 +29,39 @@ class MigrationFilesParseTest {
         migrationsDir.listFiles { f -> f.name.endsWith(".sql") }?.sortedBy { it.name } ?: emptyList()
 
     @Test
-    fun hand_written_override_replaces_same_file_migration_edge() {
+    fun hand_written_overrides_replace_matching_file_migration_edges() {
         val context = mockk<Context>()
         val assets = mockk<AssetManager>()
         every { context.assets } returns assets
-        every { assets.list("migrations") } returns arrayOf("69_add_previous.sql", "70_add_session_context_start_at.sql", "71_add_llm_call_tokens_estimated.sql")
+        every { assets.list("migrations") } returns arrayOf(
+            "69_add_previous.sql",
+            "70_add_session_context_start_at.sql",
+            "71_add_llm_call_tokens_estimated.sql",
+            "72_room_identity_compatibility.sql"
+        )
         every { assets.open(any<String>()) } answers {
             val path = firstArg<String>()
             val sql = when (path) {
                 "migrations/69_add_previous.sql" -> "ALTER TABLE old_table ADD COLUMN oldValue INTEGER;"
                 "migrations/70_add_session_context_start_at.sql" -> "ALTER TABLE chat_sessions ADD COLUMN contextStartAt INTEGER NOT NULL DEFAULT 0;"
                 "migrations/71_add_llm_call_tokens_estimated.sql" -> "ALTER TABLE llm_call_records ADD COLUMN tokensEstimated INTEGER NOT NULL DEFAULT 0;"
+                "migrations/72_room_identity_compatibility.sql" -> "CREATE TABLE IF NOT EXISTS migration_history (version INTEGER PRIMARY KEY, script_name TEXT, executed_at INTEGER);"
                 else -> error("unexpected asset: $path")
             }
             ByteArrayInputStream(sql.toByteArray())
         }
-        val override = object : Migration(70, 71) {
+        val override70 = object : Migration(70, 71) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) = Unit
+        }
+        val override71 = object : Migration(71, 72) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) = Unit
         }
 
-        val migrations = MigrationLoader.loadMigrations(context, arrayOf(override))
-        assertEquals(listOf(68 to 69, 69 to 70, 70 to 71), migrations.map { it.startVersion to it.endVersion })
+        val migrations = MigrationLoader.loadMigrations(context, arrayOf(override70, override71))
+        assertEquals(listOf(68 to 69, 69 to 70, 70 to 71, 71 to 72), migrations.map { it.startVersion to it.endVersion })
         assertEquals("69_add_previous.sql", (migrations[0] as FileMigration).scriptName)
-        assertTrue(migrations.any { it === override })
+        assertTrue(migrations.any { it === override70 })
+        assertTrue(migrations.any { it === override71 })
     }
 
     @Test

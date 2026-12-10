@@ -115,7 +115,7 @@ object AgentModule {
             context,
             AgentDatabase::class.java,
             AgentDatabase.DATABASE_NAME
-        ).addMigrations(*MigrationLoader.loadMigrations(context, arrayOf(AgentDatabase.MIGRATION_70_71)))
+        ).addMigrations(*MigrationLoader.loadMigrations(context, arrayOf(AgentDatabase.MIGRATION_70_71, AgentDatabase.MIGRATION_71_72)))
             .build()
     }
 

@@ -39,7 +39,7 @@ abstract class AgentDatabase : RoomDatabase() {
     abstract fun backupTargetDao(): BackupTargetDao
 
     companion object {
-        const val SCHEMA_VERSION = 71
+        const val SCHEMA_VERSION = 72
 
         /**
          * 70 → 71：补两列。
@@ -67,6 +67,27 @@ abstract class AgentDatabase : RoomDatabase() {
                 db.execSQL(
                     "INSERT OR REPLACE INTO migration_history (version, script_name, executed_at) VALUES (?, ?, ?)",
                     arrayOf<Any>(71, "71_add_llm_call_tokens_estimated.sql", System.currentTimeMillis())
+                )
+            }
+        }
+
+        /**
+         * 71 → 72：修复 Room schema identity 迁移。
+         *
+         * 已发布的 1.14.0-dev.208 在部分旧库上把 user_version 升到了 71，
+         * 但 room_master_table 仍保存 identityHash=f50801df32bd43a2019a19807ea34eb2。
+         * 当前 Entity 对应的 identityHash 为 2a90c768bc325092836e845edea3717c。
+         * 以显式 71→72 迁移让 Room 在该迁移结束后写入当前 hash，不改表结构和业务数据。
+         */
+        val MIGRATION_71_72 = object : Migration(71, 72) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS migration_history (" +
+                        "version INTEGER PRIMARY KEY, script_name TEXT, executed_at INTEGER)"
+                )
+                db.execSQL(
+                    "INSERT OR REPLACE INTO migration_history (version, script_name, executed_at) VALUES (?, ?, ?)",
+                    arrayOf<Any>(72, "72_room_identity_compatibility.sql", System.currentTimeMillis())
                 )
             }
         }
