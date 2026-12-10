@@ -48,6 +48,47 @@ class MigrationTest {
         arrayOf(AgentDatabase.MIGRATION_70_71, AgentDatabase.MIGRATION_71_72)
     )
 
+    /** Rebuild the released dev.208 table shape: contextStartAt existed without a SQL DEFAULT. */
+    private fun recreateChatSessionsWithoutContextDefault(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `chat_sessions` RENAME TO `chat_sessions_with_new_default`")
+        db.execSQL(
+            "CREATE TABLE `chat_sessions` (" +
+                "`id` TEXT NOT NULL, `title` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                "`updatedAt` INTEGER NOT NULL, `workspacePath` TEXT NOT NULL, `mode` TEXT NOT NULL, " +
+                "`modeBeforePlan` TEXT, `goal` TEXT, `goalStatus` TEXT, `goalTurnCount` INTEGER NOT NULL, " +
+                "`goalStartInputTokens` INTEGER NOT NULL, `goalStartOutputTokens` INTEGER NOT NULL, " +
+                "`reasoningEffort` TEXT NOT NULL, `fastMode` INTEGER NOT NULL DEFAULT 0, " +
+                "`providerId` TEXT, `model` TEXT, `totalInputTokens` INTEGER NOT NULL, " +
+                "`totalOutputTokens` INTEGER NOT NULL, `lastInputTokens` INTEGER NOT NULL, " +
+                "`isPinned` INTEGER NOT NULL, `parentId` TEXT, `subagentType` TEXT, " +
+                "`workflowId` TEXT, `workflowState` TEXT, `backendInstanceId` TEXT, " +
+                "`workspaceId` TEXT, `contextStartAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+        )
+        db.execSQL(
+            "INSERT INTO `chat_sessions` (" +
+                "`id`,`title`,`createdAt`,`updatedAt`,`workspacePath`,`mode`,`modeBeforePlan`," +
+                "`goal`,`goalStatus`,`goalTurnCount`,`goalStartInputTokens`,`goalStartOutputTokens`," +
+                "`reasoningEffort`,`fastMode`,`providerId`,`model`,`totalInputTokens`,`totalOutputTokens`," +
+                "`lastInputTokens`,`isPinned`,`parentId`,`subagentType`,`workflowId`,`workflowState`," +
+                "`backendInstanceId`,`workspaceId`,`contextStartAt`) " +
+                "SELECT `id`,`title`,`createdAt`,`updatedAt`,`workspacePath`,`mode`,`modeBeforePlan`," +
+                "`goal`,`goalStatus`,`goalTurnCount`,`goalStartInputTokens`,`goalStartOutputTokens`," +
+                "`reasoningEffort`,`fastMode`,`providerId`,`model`,`totalInputTokens`,`totalOutputTokens`," +
+                "`lastInputTokens`,`isPinned`,`parentId`,`subagentType`,`workflowId`,`workflowState`," +
+                "`backendInstanceId`,`workspaceId`,`contextStartAt` " +
+                "FROM `chat_sessions_with_new_default`"
+        )
+        db.execSQL("DROP TABLE `chat_sessions_with_new_default`")
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_chat_sessions_workspacePath` " +
+                "ON `chat_sessions` (`workspacePath`)"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_chat_sessions_backendInstanceId_workspaceId` " +
+                "ON `chat_sessions` (`backendInstanceId`, `workspaceId`)"
+        )
+    }
+
     companion object {
         @JvmStatic
         @BeforeClass
@@ -61,6 +102,17 @@ class MigrationTest {
     @Test
     fun migrate_released_71_identity_f508_to_72_accepts_existing_database() {
         helper.createDatabase(dbName, 71).use { db ->
+            recreateChatSessionsWithoutContextDefault(db)
+            val legacyDefault = db.query("PRAGMA table_info(`chat_sessions`)").use { cursor ->
+                var value: String? = null
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(1) == "contextStartAt") {
+                        value = if (cursor.isNull(4)) null else cursor.getString(4)
+                    }
+                }
+                value
+            }
+            assertEquals(null, legacyDefault)
             db.execSQL(
                 "UPDATE `room_master_table` SET `identity_hash`='f50801df32bd43a2019a19807ea34eb2' WHERE `id`=42"
             )
@@ -70,6 +122,11 @@ class MigrationTest {
             db.execSQL(
                 "INSERT INTO `migration_history` (version, script_name, executed_at) VALUES (71, '71_add_llm_call_tokens_estimated.sql', 0)"
             )
+            assertEquals(71, db.version)
+            db.query("SELECT `identity_hash` FROM `room_master_table` WHERE `id`=42").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("f50801df32bd43a2019a19807ea34eb2", it.getString(0))
+            }
             db.execSQL(
                 "INSERT INTO `chat_sessions` " +
                     "(`id`,`title`,`createdAt`,`updatedAt`,`workspacePath`,`mode`,`goalTurnCount`," +
