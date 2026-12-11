@@ -320,7 +320,6 @@ data class PluginContent(
     val tools: List<PluginTool> = emptyList(),
     val hooks: List<PluginHook> = emptyList(),
     val mcp: List<PluginMcpServer> = emptyList(),
-    val providers: List<PluginProviderDefinition> = emptyList(),
     val executionBackends: List<PluginExecutionBackendDefinition> = emptyList(),
     val workflows: List<PluginWorkflowDefinition> = emptyList(),
     val sessions: List<PluginExternalSessionDefinition> = emptyList(),
@@ -409,17 +408,6 @@ object PluginContentLoader {
         val tools = manifest.tools.mapNotNull { loadTool(dir, manifest.id, it, runtime, errors) }
         val hooks = manifest.hooks.mapNotNull { loadHook(manifest.id, it, runtime) }
         val mcp = manifest.mcp.flatMap { loadMcp(dir, manifest.id, it, errors) }
-        val providers = manifest.providers.map { provider ->
-            PluginProviderDefinition(
-                pluginId = manifest.id,
-                localId = provider.id,
-                name = provider.name,
-                description = provider.description,
-                format = provider.format,
-                baseUrl = provider.baseUrl,
-                pluginVersion = manifest.version.toString()
-            )
-        }
         val executionBackends = if (runtime != null) {
             manifest.executionBackends.map { backend ->
                 PluginExecutionBackendDefinition(
@@ -517,7 +505,6 @@ object PluginContentLoader {
                     tools = tools,
                     hooks = hooks,
                     mcp = mcp,
-                    providers = providers,
                     executionBackends = executionBackends,
                     workflows = workflows,
                     sessions = sessions,
