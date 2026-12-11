@@ -50,7 +50,7 @@ class PluginStoreOrderTest {
         assertEquals(1, requests.size)
         assertEquals("GET", requests.single().method)
         assertEquals(
-            "https://mirror.example/https://raw.githubusercontent.com/jieapi/AiCode-Plugins-Store/data/stats.json",
+            "https://mirror.example/https://raw.githubusercontent.com/xcdha/Guru-Plugins-Store/data/stats.json",
             requests.single().url.toString()
         )
         assertTrue(cacheFile.isFile)
@@ -230,7 +230,7 @@ class PluginStoreOrderTest {
         assertNull(client.readCachedStoreRanking(official))
         assertNull(client.fetchStoreRanking(official))
         assertEquals(
-            "https://raw.githubusercontent.com/jieapi/AiCode-Plugins-Store/data/stats.json",
+            "https://raw.githubusercontent.com/xcdha/Guru-Plugins-Store/data/stats.json",
             requests.single().url.toString()
         )
     }
