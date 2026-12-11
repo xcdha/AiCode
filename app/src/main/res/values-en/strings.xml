@@ -72,6 +72,7 @@
     <string name="chat_context_usage_estimated">Estimated input budget usage: %1$d%%</string>
     <string name="chat_context_usage_calculating">Estimating context usage</string>
     <string name="agent_input_budget_exceeded">Context exceeds the model input budget. Shorten the input or reduce tool definitions.</string>
+    <string name="agent_request_too_large">The request exceeds %1$s. Reduce attachments or compact the context, then try again.</string>
 
     <!-- Settings menu titles -->
     <string name="settings_title">Settings</string>
@@ -1122,6 +1123,7 @@
     <string name="checkpoint_restore_code_desc">Revert code to snapshot before this point, keep conversation</string>
     <string name="checkpoint_skipped_single">Skipped 1 file: it changed after the snapshot, so it was left alone to keep those edits\n%1$s</string>
     <string name="checkpoint_skipped_multiple">Skipped %1$d files: they changed after the snapshot, so they were left alone to keep those edits\n%2$s</string>
+    <string name="checkpoint_snapshot_too_large">File %2$s exceeds the checkpoint limit of %1$d MiB; the change was not applied.</string>
 
     <!-- Editor save conflict -->
     <string name="editor_save_conflict_title">File changed on disk</string>
@@ -2470,11 +2472,16 @@
     <string name="plugins_store_version_latest">Latest</string>
     <string name="plugins_store_detail_index_source">Index source</string>
     <string name="plugins_store_badge_unofficial">Unofficial</string>
+    <string name="plugins_store_badge_trend">Trend</string>
+    <string name="plugins_store_badge_recommendation">Recommended</string>
     <string name="plugins_store_developer_label">Developer</string>
     <string name="plugins_store_version_label">Version</string>
     <string name="plugins_filter_all">All</string>
     <string name="plugins_store_tag_official">Official</string>
     <string name="plugins_store_tag_updatable">Updatable</string>
+    <string name="plugins_store_tag_trending">Trending</string>
+    <string name="plugins_store_trending_empty_title">No trending data yet</string>
+    <string name="plugins_store_trending_empty_hint">Pull to refresh or switch to All to browse plugins.</string>
     <string name="plugins_store_tag_provider">Provider</string>
     <string name="plugins_store_tag_tool">Tool</string>
     <string name="plugins_store_tag_skill">Skill</string>
@@ -2637,8 +2644,6 @@
     <string name="plugins_capability_hooks_desc">Observe app and agent runtime events</string>
     <string name="plugins_capability_mcp">MCP servers</string>
     <string name="plugins_capability_mcp_desc">MCP servers connected automatically when enabled</string>
-    <string name="plugins_capability_providers">Providers</string>
-    <string name="plugins_capability_providers_desc">OpenAI-compatible model channels</string>
     <string name="plugins_capability_backends">Execution backends</string>
     <string name="plugins_capability_backends_desc">Take over file and command execution</string>
     <string name="plugins_capability_workflows">Workflows</string>
