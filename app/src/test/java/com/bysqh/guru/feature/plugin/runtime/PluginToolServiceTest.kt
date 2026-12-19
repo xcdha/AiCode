@@ -39,6 +39,10 @@ import com.bysqh.guru.feature.workspace.data.repository.WorkspaceRepository
 import com.bysqh.guru.feature.workspace.domain.FileAccessProvider
 import com.bysqh.guru.feature.workspace.domain.model.Workspace
 import com.bysqh.guru.feature.workspace.domain.remote.RemoteAuth
+import com.bysqh.guru.feature.agent.domain.shizuku.ShizukuManager
+import com.bysqh.guru.feature.plugin.data.PluginShizukuPermissionRepository
+import com.bysqh.guru.feature.plugin.domain.PluginContent
+import com.bysqh.guru.feature.plugin.domain.PluginShizukuDefinition
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -110,7 +114,9 @@ class PluginToolServiceTest {
         val backendRegistry: ExecutionBackendRegistry,
         val modeHolder: ExecutionModeHolder,
         val servers: MutableStateFlow<RemoteConnectionConfig?>,
-        val connectionState: MutableStateFlow<ConnectionState>
+        val connectionState: MutableStateFlow<ConnectionState>,
+        val shizukuPermissions: PluginShizukuPermissionRepository,
+        val shizukuGranted: MutableStateFlow<Boolean>
     )
 
     private fun allow(): ToolPermissionPolicyEngine.EvalResult =
@@ -134,11 +140,16 @@ class PluginToolServiceTest {
         active: Boolean = true,
         workspace: String? = workspacePath,
         mode: ExecutionMode = ExecutionMode.LOCAL_PROOT,
-        server: RemoteConnectionConfig? = null
+        server: RemoteConnectionConfig? = null,
+        shizukuDeclared: Boolean = false,
+        shizukuGranted: Boolean = false
     ): Env {
         val plugin = mockk<InstalledPlugin> {
             every { id } returns pluginId
             every { isActive } returns active
+            every { content } returns PluginContent(
+                shizuku = if (shizukuDeclared) PluginShizukuDefinition(pluginId, "切换免打扰") else null
+            )
         }
         val pluginManager = mockk<PluginManager>(relaxed = true)
         val plugins = MutableStateFlow(listOf(plugin))
@@ -168,6 +179,14 @@ class PluginToolServiceTest {
         val remoteBackend = BuiltinRemoteSshBackend(mockk<RemoteSshEngine>(relaxed = true), mockk<RemoteSftpFileAccess>(relaxed = true), mockk<RemoteTerminalSessionManager>(relaxed = true), sshConnection)
         val backendRegistry = ExecutionBackendRegistry(localBackend, remoteBackend)
         val modeHolder = ExecutionModeHolder(backendRegistry).apply { setMode(mode) }
+        val granted = MutableStateFlow(shizukuGranted)
+        val shizukuPermissions = mockk<PluginShizukuPermissionRepository>(relaxed = true)
+        coEvery { shizukuPermissions.isGranted(pluginId) } answers { granted.value }
+        val shizukuRunner = PluginShizukuRunner(
+            pluginManager = pluginManager,
+            shizukuManager = mockk<ShizukuManager>(relaxed = true),
+            permissionRepository = shizukuPermissions
+        )
         val service = PluginToolService(
             pluginManager = pluginManager,
             workspaceRepository = workspaceRepository,
@@ -175,9 +194,10 @@ class PluginToolServiceTest {
             policyEngine = policyEngine,
             permissionManager = permissionManager,
             executionModeHolder = modeHolder,
-            remoteSshConnection = sshConnection
+            remoteSshConnection = sshConnection,
+            shizukuRunner = shizukuRunner
         )
-        return Env(service, permissionManager, policyEngine, project, workspaces, browserToken, plugins, backendRegistry, modeHolder, servers, connectionState)
+        return Env(service, permissionManager, policyEngine, project, workspaces, browserToken, plugins, backendRegistry, modeHolder, servers, connectionState, shizukuPermissions, granted)
     }
 
     private fun server(
@@ -303,6 +323,108 @@ class PluginToolServiceTest {
         val error = errorOf { env().service.execute(pluginId, executeParams("missing")) }
 
         assertEquals("TOOL_NOT_FOUND", error!!.code)
+    }
+
+    @Test
+    fun execute_shizukuWithoutDeclarationIsRejectedBeforePolicy() = runTest {
+        val tool = FakeTool(name = "Shizuku", permissionPolicy = ToolPermissionPolicy.ASK)
+        val env = env(tools = listOf(tool), eval = ask(), shizukuDeclared = false, shizukuGranted = true)
+
+        val error = errorOf {
+            env.service.execute(
+                pluginId,
+                executeParams("Shizuku", buildJsonObject { put("command", "pm list packages") })
+            )
+        }
+
+        assertEquals("SHIZUKU_NOT_DECLARED", error!!.code)
+        assertNull(tool.lastContext)
+        coVerify(exactly = 0) { env.policyEngine.evaluate(any(), any(), any(), any(), any()) }
+        assertNull(env.permissionManager.pendingForSession("plugin:$pluginId"))
+    }
+
+    @Test
+    fun execute_shizukuWithoutUserGrantIsRejectedBeforePolicy() = runTest {
+        val tool = FakeTool(name = "Shizuku", permissionPolicy = ToolPermissionPolicy.ASK)
+        val env = env(tools = listOf(tool), eval = ask(), shizukuDeclared = true, shizukuGranted = false)
+
+        val error = errorOf {
+            env.service.execute(
+                pluginId,
+                executeParams("Shizuku", buildJsonObject { put("command", "pm list packages") })
+            )
+        }
+
+        assertEquals("SHIZUKU_NOT_AUTHORIZED", error!!.code)
+        assertNull(tool.lastContext)
+        coVerify(exactly = 0) { env.policyEngine.evaluate(any(), any(), any(), any(), any()) }
+        assertNull(env.permissionManager.pendingForSession("plugin:$pluginId"))
+    }
+
+    @Test
+    fun execute_shizukuWithGrantAwaitsPluginApprovalThenRuns() = runTest {
+        val tool = FakeTool(name = "Shizuku", permissionPolicy = ToolPermissionPolicy.ASK)
+        val env = env(tools = listOf(tool), eval = ask(), shizukuDeclared = true, shizukuGranted = true)
+        val job = async {
+            env.service.execute(
+                pluginId,
+                executeParams("Shizuku", buildJsonObject { put("command", "pm list packages") })
+            )
+        }
+        runCurrent()
+
+        val requestId = env.permissionManager.pendingForSession("plugin:$pluginId")!!.id
+        assertNull(tool.lastContext)
+        env.service.resolve(
+            pluginId,
+            buildJsonObject {
+                put("requestId", requestId)
+                put("choice", "once")
+            }
+        )
+        runCurrent()
+
+        assertEquals("success", job.await().jsonObject["status"]!!.jsonPrimitive.content)
+        assertEquals(workspacePath, tool.lastContext!!.projectRoot)
+    }
+
+    @Test
+    fun execute_shizukuGrantRevokedDuringApprovalDoesNotRun() = runTest {
+        val tool = FakeTool(name = "Shizuku", permissionPolicy = ToolPermissionPolicy.ASK)
+        val env = env(tools = listOf(tool), eval = ask(), shizukuDeclared = true, shizukuGranted = true)
+        val job = async {
+            errorOf {
+                env.service.execute(
+                    pluginId,
+                    executeParams("Shizuku", buildJsonObject { put("command", "pm list packages") })
+                )
+            }
+        }
+        runCurrent()
+        val requestId = env.permissionManager.pendingForSession("plugin:$pluginId")!!.id
+
+        env.shizukuGranted.value = false
+        env.service.resolve(
+            pluginId,
+            buildJsonObject {
+                put("requestId", requestId)
+                put("choice", "once")
+            }
+        )
+        runCurrent()
+
+        assertEquals("SHIZUKU_NOT_AUTHORIZED", job.await()!!.code)
+        assertNull(tool.lastContext)
+    }
+
+    @Test
+    fun execute_otherToolsDoNotRequireShizukuGrant() = runTest {
+        val env = env(tools = listOf(FakeTool(name = "Bash")), shizukuDeclared = false, shizukuGranted = false)
+
+        val result = env.service.execute(pluginId, executeParams("Bash")).jsonObject
+
+        assertEquals("success", result["status"]!!.jsonPrimitive.content)
+        coVerify(exactly = 0) { env.shizukuPermissions.isGranted(any()) }
     }
 
     @Test
